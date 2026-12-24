@@ -1,6 +1,8 @@
 ; CadTranslate - CAD 图纸原位翻译插件
-; 将本目录加入 AutoCAD 支持文件搜索路径，或直接用 NETLOAD 加载 CadTranslate.dll，
-; 然后运行 TRANS / TRANSALL / TRANSGUI 命令。
+; 此 LSP 只注册快捷命令，不包含插件本体。
+; 请先将本目录与两个 DLL 放入 %APPDATA%\\Autodesk\\ApplicationPlugins\\CadTranslate.bundle\\，
+; 并重启 AutoCAD 自动加载；或先 NETLOAD CadTranslate.dll（Core DLL 需同目录）。
+; 之后运行 TRANS / TRANSALL / TRANSGUI 命令。
 (defun c:TRANS () (command "_.TRANS"))
 (defun c:TRANSALL () (command "_.TRANSALL"))
 (defun c:TRANSGUI () (command "_.TRANSGUI"))

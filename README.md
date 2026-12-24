@@ -23,15 +23,19 @@ MSBuild.exe CadTranslate.Acad/CadTranslate.Acad.csproj /p:Configuration=Release 
 
 ## 安装
 
-**当前仓库仅上传源码与安装清单，不包含 DLL、ZIP 安装包或 Autodesk 程序集。**
+### 方式 A：应用包自动加载（推荐）
 
-1. 构建项目。
-2. 创建 `%APPDATA%\Autodesk\ApplicationPlugins\CadTranslate.bundle\`。
-3. 将构建输出的 `CadTranslate.dll`、`CadTranslate.Core.dll` 以及 `dist/CadTranslate/PackageContents.xml` 复制到该目录。
-4. 重启 AutoCAD。也可使用 `NETLOAD` 加载主 DLL；Core DLL 必须在同一目录。
-5. `dist/CadTranslate/CadTranslate.lsp` 是可选的加载辅助脚本。
+从 GitHub Releases 下载 `CadTranslate-v1.0.1.zip`，解压后将其中的 `CadTranslate` 文件夹整体复制到：
 
-更新 DLL 前应关闭 AutoCAD；已经加载的程序集需要重启 AutoCAD 才能切换到新版。
+`%APPDATA%\Autodesk\ApplicationPlugins\CadTranslate.bundle\`
+
+重启 AutoCAD 即可自动加载。压缩包中有主插件 `CadTranslate.dll`、依赖 `CadTranslate.Core.dll` 和自动加载清单 `PackageContents.xml`。
+
+### 方式 B：拖入 LSP 加载
+
+先按方式 A 解压并把 `CadTranslate` 文件夹放到固定位置。启动 AutoCAD 后，将该目录中的 `CadTranslate.lsp` 拖到 CAD 绘图区；若拖放未触发，也可运行 `APPLOAD` 并选中该 LSP。LSP 只注册快捷命令，不包含插件本体，因此同目录必须有 `CadTranslate.dll` 和 `CadTranslate.Core.dll`，且 DLL 应先通过自动加载清单加载或用 `NETLOAD` 加载。之后运行 `TRANS`、`TRANSALL`、`TRANSGUI` 或 `TRANSHELP`。
+
+**单独拖入 LSP 不能完成首次安装**：LSP 不是 EXE 安装程序，必须与两个 DLL 放在一起。当前没有独立 EXE 安装器；最简单的安装方式是下载 ZIP、解压并复制到上述 bundle 目录。更新 DLL 前应关闭 AutoCAD；已经加载的程序集需要重启 AutoCAD 才能切换到新版。
 
 ## 使用
 
@@ -122,5 +126,5 @@ python tests/mock_server.py 18080
 
 - `CadTranslate.Core/`：客户端、调度、缓存、文本编解码和设置。
 - `CadTranslate.Acad/`：命令、窗口、扫描、回填、天正与功能区。
-- `dist/CadTranslate/`：安装清单与可选 LSP；可下载的二进制包为 `dist/CadTranslate-v1.0.1.zip`。
+- `dist/CadTranslate/`：安装清单与可选 LSP；安装包从 GitHub Releases 下载。
 - `tests/`：模拟 API、核心测试和 WinForms 回归测试。
