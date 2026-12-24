@@ -122,5 +122,5 @@ python tests/mock_server.py 18080
 
 - `CadTranslate.Core/`：客户端、调度、缓存、文本编解码和设置。
 - `CadTranslate.Acad/`：命令、窗口、扫描、回填、天正与功能区。
-- `dist/CadTranslate/`：安装清单与可选 LSP；不提交二进制。
+- `dist/CadTranslate/`：安装清单与可选 LSP；可下载的二进制包为 `dist/CadTranslate-v1.0.1.zip`。
 - `tests/`：模拟 API、核心测试和 WinForms 回归测试。
