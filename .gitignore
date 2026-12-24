@@ -1,0 +1,40 @@
+# Visual Studio and .NET build output
+.vs/
+[Bb]in/
+[Oo]bj/
+TestResults/
+*.user
+*.suo
+*.pdb
+
+# Local settings, credentials, and environment files
+.env
+.env.*
+**/settings.json
+**/*backup*.json
+
+# Generated diagnostics and CAD backup/output files
+*.log
+*.err
+*.out
+*.cache
+*.bak
+**/accore_*.log
+**/accore_*.err
+
+# Test binaries and local CAD drawings (retain only reviewed source fixtures)
+tests/**/*.dll
+tests/**/*.exe
+tests/**/*.dwg
+tests/**/*.dxf
+tests/**/*.bak
+tests/CoreTests/CadTranslate.Core.dll
+tests/CoreTests/CoreTests.exe
+
+# Distribution binaries and generated samples
+/dist/**/*.dll
+/dist/**/*.exe
+/dist/**/*.pdb
+/dist/**/*.dxf
+/dist/**/*.zip
+/dist/**/*.msi

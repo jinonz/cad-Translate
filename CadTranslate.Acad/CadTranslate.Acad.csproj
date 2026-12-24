@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="15.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Release</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
+    <ProjectGuid>{B1E4A2C0-7C1A-4C99-9A11-1F2A0D7A0002}</ProjectGuid>
+    <OutputType>Library</OutputType>
+    <RootNamespace>CadTranslate.Acad</RootNamespace>
+    <AssemblyName>CadTranslate</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <FrameworkPathOverride Condition=" '$(FrameworkPathOverride)' == '' ">C:\Windows\Microsoft.NET\Framework64\v4.0.30319</FrameworkPathOverride>
+    <FileAlignment>512</FileAlignment>
+    <Deterministic>true</Deterministic>
+    <LangVersion>latest</LangVersion>
+    <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
+    <DebugType>none</DebugType>
+    <ResolveAssemblyWarnOrErrorOnTargetArchitectureMismatch>None</ResolveAssemblyWarnOrErrorOnTargetArchitectureMismatch>
+    <BaseIntermediateOutputPath>obj\</BaseIntermediateOutputPath>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+    <AcadDir Condition=" '$(AcadDir)' == '' ">C:\Program Files\Autodesk\AutoCAD 2023</AcadDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="AdWindows">
+      <HintPath>$(AcadDir)\AdWindows.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Web" />
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="Microsoft.CSharp" />
+    <!-- AutoCAD 2023 托管程序集（不复制到输出目录，运行时使用 AutoCAD 自带的） -->
+    <Reference Include="AcMgd, Version=24.2.0.0, Culture=neutral, PublicKeyToken=null">
+      <HintPath>$(AcadDir)\acmgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="AcCoreMgd, Version=24.2.0.0, Culture=neutral, PublicKeyToken=null">
+      <HintPath>$(AcadDir)\accoremgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="AcDbMgd, Version=24.2.0.0, Culture=neutral, PublicKeyToken=null">
+      <HintPath>$(AcadDir)\acdbmgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CadTranslate.Core\CadTranslate.Core.csproj">
+      <Project>{B1E4A2C0-7C1A-4C99-9A11-1F2A0D7A0001}</Project>
+      <Name>CadTranslate.Core</Name>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="AutoLoader.cs" />
+    <Compile Include="RibbonBuilder.cs" />
+    <Compile Include="Commands.cs" />
+    <Compile Include="DrawingScanner.cs" />
+    <Compile Include="TextSegment.cs" />
+    <Compile Include="Tianzheng.cs" />
+    <Compile Include="TranslationExecutor.cs" />
+    <Compile Include="Dialogs.cs" />
+    <Compile Include="MultiModelForm.cs" />
+    <Compile Include="TranslateForm.cs" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+</Project>

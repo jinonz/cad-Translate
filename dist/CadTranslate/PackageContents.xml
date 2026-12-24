@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ApplicationPackage SchemaVersion="1.0" AutodeskProduct="AutoCAD" Name="CAD 图纸翻译 CadTranslate" Description="外文图纸原位翻译为中文：支持大模型 / 机器翻译 API，原位回填，天正文字支持" AppVersion="1.0.0" ProductType="Application" SupportedLocales="XXX" FriendlyVersion="1.0">
+  <CompanyDetails Name="CadTranslate" />
+  <ApplicationVersion Major="1" Minor="0" Number="0" />
+  <Components Description="AutoCAD 2022-2024 自动加载">
+    <RuntimeRequirements OS="Win64" Platform="AutoCAD*" SeriesMin="R24.1" SeriesMax="R24.3"/>
+    <ComponentEntry AppName="CadTranslate" ModuleName="./CadTranslate.dll" AppDescription="原位翻译图纸文字" LoadOnAutoCADStartup="True" LoadOnCommandInvocation="True">
+      <Commands GroupName="CadTranslate">
+        <Command Local="TRANS" Global="TRANS" />
+        <Command Local="TRANSALL" Global="TRANSALL" />
+        <Command Local="TRANSGUI" Global="TRANSGUI" />
+        <Command Local="TRANSHELP" Global="TRANSHELP" />
+      </Commands>
+    </ComponentEntry>
+  </Components>
+</ApplicationPackage>
