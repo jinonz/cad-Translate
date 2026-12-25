@@ -55,20 +55,20 @@ namespace CadTranslate.Acad.UI
             var top = new TableLayoutPanel
             {
                 Dock = DockStyle.Top,
-                Height = 124,
+                Height = 168,
                 ColumnCount = 1,
                 RowCount = 4,
                 Padding = new Padding(10, 8, 10, 4),
             };
             top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            top.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
-            top.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
-            top.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+            top.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
+            top.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+            top.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
             top.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             Controls.Add(top);
 
             var lineTop = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1 };
-            lineTop.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 44));
+            lineTop.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 58));
             lineTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             lineTop.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 74));
             lineTop.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 116));
@@ -90,11 +90,13 @@ namespace CadTranslate.Acad.UI
             _txtSource = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical };
             top.Controls.Add(_txtSource, 0, 1);
 
+            var keepTip = new ToolTip();
             _chkKeepOriginal = new CheckBox
             {
-                Text = "保留原文（勾选后译文紧接原文；不勾选则替换）",
+                Text = "保留原文（" + settings.KeptTranslationLayoutName + "）",
                 AutoSize = true, Checked = settings.KeepOriginal, Margin = new Padding(0, 4, 0, 0)
             };
+            keepTip.SetToolTip(_chkKeepOriginal, "勾选后按高级设置的同行并列、换行或斜杠方式写回。取消勾选则替换原文。");
             top.Controls.Add(_chkKeepOriginal, 0, 2);
 
             // ===== 左侧：参与翻译的服务 =====

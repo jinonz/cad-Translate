@@ -95,60 +95,6 @@ namespace CadTranslate.Acad
             result.TianzhengExploded = 0;
             result.Warnings.AddRange(cr.Warnings.Take(30));
 
-            // 天正 explode 模式：先炸开需要炸开的天正文字对象，再重新采集
-            var pending = cr.Segments.Where(s => s.TargetKind == "tzexplode_pending").ToList();
-            if (pending.Count > 0)
-            {
-                ed.WriteMessage(string.Format("\n检测到 {0} 个需要炸开的天正文字对象，正在炸开…", pending.Count));
-                var explodedHandles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                using (var docLock = _doc.LockDocument())
-                using (var tr = _db.TransactionManager.StartTransaction())
-                {
-                    foreach (var seg in pending)
-                    {
-                        var id = IdByHandle(seg.Handle);
-                        if (!id.IsValid) continue;
-                        var ent = tr.GetObject(id, OpenMode.ForWrite) as Entity;
-                        if (ent == null) continue;
-                        try
-                        {
-                            var newIds = new DBObjectCollection(); ent.Explode(newIds);
-                            if (newIds != null && newIds.Count > 0)
-                            {
-                                explodedHandles.Add(seg.Handle);
-                                ent.Erase();
-                                result.TianzhengExploded++;
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            result.Warnings.Add("炸开天正对象失败（句柄 " + seg.Handle + "）：" + ex.Message);
-                        }
-                    }
-                    tr.Commit();
-                }
-                if (result.TianzhengExploded > 0)
-                {
-                    // 重新采集：把选区替换为炸开生成的新对象 + 原选区中的非天正对象
-                    HashSet<ObjectId> newSel = null;
-                    if (fromSelected)
-                    {
-                        newSel = new HashSet<ObjectId>();
-                        using (var tr = _db.TransactionManager.StartTransaction())
-                        {
-                            // 模型空间新增的对象中，位于原天正对象位置的无法判断归属；简单起见重新采集整个图纸/选区中的剩余对象
-                        }
-                    }
-                    scanner = new DrawingScanner(collect);
-                    if (fromSelected)
-                    {
-                        // 选区已不能覆盖新对象，重新对全图采集（避免漏掉）
-                        cr = scanner.Run(_doc, null, false);
-                    }
-                    else cr = scanner.Run(_doc, null, false);
-                    result.Scanned = cr.EntitiesScanned;
-                }
-            }
             result.Collected = cr.Segments.Count;
 
             if (cr.Segments.Count == 0)
@@ -328,42 +274,6 @@ namespace CadTranslate.Acad
             L(string.Format("扫描实体 {0} 个，找到可翻译文字段 {1} 条（含中文跳过 {2}，数字符号跳过 {3}）。", cr.EntitiesScanned, cr.Segments.Count, cr.SkippedChinese, cr.SkippedNumeric));
             if (cr.TianzhengFound > 0) L(string.Format("检测到天正对象 {0} 个（文字已读取；读取失败 {1} 个）。", cr.TianzhengFound, cr.TianzhengUnreadable));
 
-            // 天正 explode：先炸开，再全图重采
-            var pendingTz = cr.Segments.Where(s => s.TargetKind == "tzexplode_pending").ToList();
-            if (pendingTz.Count > 0)
-            {
-                L(string.Format("正在炸开 {0} 个天正文字对象以进行翻译…", pendingTz.Count));
-                using (var docLock = _doc.LockDocument())
-                using (var tr = _db.TransactionManager.StartTransaction())
-                {
-                    foreach (var seg in pendingTz)
-                    {
-                        var id = IdByHandle(seg.Handle);
-                        if (!id.IsValid) continue;
-                        var ent = tr.GetObject(id, OpenMode.ForWrite) as Entity;
-                        if (ent == null) continue;
-                        try
-                        {
-                            var newIds = new DBObjectCollection(); ent.Explode(newIds);
-                            if (newIds != null && newIds.Count > 0)
-                            {
-                                ent.Erase();
-                                result.TianzhengExploded++;
-                            }
-                        }
-                        catch (Exception ex) { result.Warnings.Add("炸开失败（" + seg.Handle + "）：" + ex.Message); }
-                    }
-                    tr.Commit();
-                }
-                if (result.TianzhengExploded > 0)
-                {
-                    L(string.Format("已炸开 {0} 个天正对象，重新扫描…", result.TianzhengExploded));
-                    scanner = new DrawingScanner(collect);
-                    cr = scanner.Run(_doc, null, false); // 炸开后对象句柄变化，重新全图采集
-                    result.Scanned = cr.EntitiesScanned;
-                    result.Warnings.AddRange(cr.Warnings.Take(40));
-                }
-            }
             result.Collected = cr.Segments.Count;
             if (cr.Segments.Count == 0)
             {
@@ -582,13 +492,78 @@ namespace CadTranslate.Acad
         }
 
         // ---------------- 单行类回填 ----------------
+        public static string FormatKeptDimensionOverride(AppSettings settings, string original, string translation)
+        {
+            return settings.AppendKeptDimensionTranslation(original, translation);
+        }
+
+        public static void ApplyKeptDbText(DBText text, string original, string translation, Transaction tr, AppSettings settings)
+        {
+            if (settings.KeptTranslationSeparator != "\n")
+            {
+                text.TextString = settings.AppendKeptTranslation(original, translation);
+                return;
+            }
+
+            // DBText 不支持多行内容；保留原对象，并复制同格式译文到其下方。
+            using (var translated = text.Clone() as DBText)
+            {
+                if (translated == null) throw new InvalidOperationException("无法复制单行 CAD 文字。");
+                translated.TextString = translation ?? "";
+                var normal = translated.Normal.Length < 1e-9 ? Vector3d.ZAxis : translated.Normal.GetNormal();
+                var baseline = Vector3d.XAxis.TransformBy(Matrix3d.PlaneToWorld(normal)).RotateBy(translated.Rotation, normal);
+                var down = baseline.CrossProduct(normal).GetNormal();
+                var offset = down * (translated.Height > 0 ? translated.Height * 1.35 : 3.375);
+                translated.TransformBy(Matrix3d.Displacement(offset));
+
+                var owner = tr.GetObject(text.OwnerId, OpenMode.ForWrite) as BlockTableRecord;
+                if (owner == null) throw new InvalidOperationException("无法定位文字所属空间。");
+                var dbText = (DBText)translated.Clone();
+                owner.AppendEntity(dbText);
+                tr.AddNewlyCreatedDBObject(dbText, true);
+            }
+        }
+
+        public static void ApplyKeptAttribute(AttributeReference attribute, string original, string translation, AppSettings settings)
+        {
+            bool needsMText = settings.KeptTranslationSeparator == "\n";
+            if (!needsMText && !attribute.IsMTextAttribute)
+            {
+                attribute.TextString = settings.AppendKeptTranslation(original, translation);
+                return;
+            }
+
+            // 多行属性留在原块参照中；若原为单行属性，仅“换行”模式才转换。
+            if (needsMText) attribute.IsMTextAttribute = true;
+            using (var mtext = attribute.MTextAttribute)
+            {
+                string originalContents = string.IsNullOrEmpty(mtext.Contents) ? EscapeMTextContent(original) : mtext.Contents;
+                mtext.Contents = "{" + originalContents + "}" + settings.KeptTranslationMTextSeparator + "{" + EscapeMTextContent(translation) + "}";
+                attribute.MTextAttribute = mtext;
+            }
+            attribute.UpdateMTextAttribute();
+        }
+
+        private static string EscapeMTextContent(string text)
+        {
+            return (text ?? "").Replace("\\", "\\\\").Replace("{", "\\{").Replace("}", "\\}")
+                .Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\\P");
+        }
+
         private bool ApplySingle(PlanItem p, Transaction tr, AppSettings settings, ApplyResult result) { return ApplySingle(p, tr, settings, result, null); }
 
         private bool ApplySingle(PlanItem p, Transaction tr, AppSettings settings, ApplyResult result, string core)
         {
             var seg = p.Segment;
-            if (seg.TargetKind == "tzoverlay") return CreateOverlay(tr, seg, settings, result);
-            if (seg.TargetKind == "tzmanaged") return ApplyTianzhengManaged(tr, seg);
+            if (seg.IsTianzheng || seg.TargetKind == "tianzheng" || seg.TargetKind == "tzoverlay" || seg.TargetKind == "tzmanaged")
+            {
+                // 对天正同样执行唯一的翻译选项，不让旧扫描结果/旧配置覆盖它。
+                if (settings.EffectiveTianzhengMode == "overlay") return CreateOverlay(tr, seg, settings, result);
+                if (ApplyTianzhengManaged(tr, seg)) return true;
+                if (result.Warnings.Count < 100)
+                    result.Warnings.Add("无法原位替换天正文字（句柄 " + seg.Handle + "），已跳过并保留原对象；如需保留原文，请选择“保留原文 + 追加译文”。");
+                return false;
+            }
 
             var id = IdByHandle(seg.Handle);
             if (!id.IsValid) return false;
@@ -597,40 +572,47 @@ namespace CadTranslate.Acad
 
             var txt = DecodeSingle(p.Single, !string.IsNullOrEmpty(core) ? core : (!string.IsNullOrEmpty(seg.Core) ? seg.Core : seg.Translation));
             if (string.IsNullOrEmpty(txt)) return false;
-            // 保留原文模式：原文 + 分隔符 + 译文，仍在同一个文字对象内
-            if (settings.KeepOriginal)
+            var originalTextForWriteback = p.Single != null ? (p.Single.Original ?? "") : "";
+            if (string.IsNullOrWhiteSpace(originalTextForWriteback))
             {
-                // 对已解码的 %%/占位符文本，追加原始 CAD 字串（不额外插入空格/换行）。
-                var originalText = p.Single != null ? (p.Single.Original ?? "") : "";
-                if (string.IsNullOrWhiteSpace(originalText))
+                try
                 {
-                    try
-                    {
-                        var ro = tr.GetObject(id, OpenMode.ForRead);
-                        var dt0 = ro as DBText;
-                        if (dt0 != null) originalText = dt0.TextString;
-                        var ar0 = ro as AttributeReference;
-                        if (ar0 != null) originalText = ar0.TextString;
-                        var dm0 = ro as Dimension;
-                        if (dm0 != null) originalText = dm0.DimensionText;
-                    }
-                    catch { }
+                    var ro = tr.GetObject(id, OpenMode.ForRead);
+                    var dt0 = ro as DBText;
+                    if (dt0 != null) originalTextForWriteback = dt0.TextString;
+                    var ar0 = ro as AttributeReference;
+                    if (ar0 != null) originalTextForWriteback = ar0.TextString;
+                    var dm0 = ro as Dimension;
+                    if (dm0 != null) originalTextForWriteback = dm0.DimensionText;
                 }
-                // 保留原文模式按需求直接拼接：译文紧接原文，不插入空格或换行。
-                txt = (originalText ?? "") + txt;
+                catch { }
             }
 
+            if (ent is AttributeReference)
+            {
+                var attribute = (AttributeReference)ent;
+                if (settings.KeepOriginal) ApplyKeptAttribute(attribute, originalTextForWriteback, txt, settings);
+                else attribute.TextString = txt;
+                return true;
+            }
             if (ent is DBText)
             {
                 var t = (DBText)ent;
                 var original = p.Single != null ? p.Single.Original : t.TextString;
+                if (settings.KeepOriginal && settings.KeptTranslationSeparator == "\n")
+                {
+                    // 失败交由调用层报告，不能退回向单行 TEXT 塞入换行符。
+                    ApplyKeptDbText(t, originalTextForWriteback, txt, tr, settings);
+                    return true;
+                }
+                string displayed = settings.KeepOriginal ? settings.AppendKeptTranslation(originalTextForWriteback, txt) : txt;
+                t.TextString = displayed;
                 try
                 {
-                    t.TextString = txt;
                     if (settings.ApplyWidthAdjustEnabled && p.Single != null && t.Height > 0)
                     {
                         double oldW = EstimateWidth(original, t.Height, 1.0);
-                        double newW = EstimateWidth(txt, t.Height, 1.0);
+                        double newW = EstimateWidth(displayed, t.Height, 1.0);
                         if (newW > oldW * 1.05 && oldW > 0)
                         {
                             double factor = Math.Max(0.65, Math.Min(1.0, oldW / newW));
@@ -639,18 +621,13 @@ namespace CadTranslate.Acad
                         else t.WidthFactor = 1.0;
                     }
                 }
-                catch { t.TextString = txt; }
-                return true;
-            }
-            if (ent is AttributeReference)
-            {
-                ((AttributeReference)ent).TextString = txt;
+                catch { /* 宽度调整不可用时保留已写入的内容。 */ }
                 return true;
             }
             if (ent is Dimension)
             {
                 var d = (Dimension)ent;
-                d.DimensionText = txt;
+                d.DimensionText = settings.KeepOriginal ? FormatKeptDimensionOverride(settings, originalTextForWriteback, txt) : txt;
                 return true;
             }
             return false;
@@ -667,9 +644,14 @@ namespace CadTranslate.Acad
                 dynamic dw = ent.AcadObject;
                 try { dw.Text = seg.Translation; return true; } catch { }
                 try { dw.TextString = seg.Translation; return true; } catch { }
+                try { dw.Contents = seg.Translation; return true; } catch { }
             }
             catch { }
-            if (TianzhengReader.TryNativeSetText(ent.UnmanagedObject, seg.Translation)) return true;
+            // 原生 setter 属于 TDbText，不能传入 TDbMText 或其它自定义类指针。
+            string dxf = seg.TianzhengDxfName;
+            if ((string.Equals(dxf, "TCH_TEXT", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(dxf, "TDBTEXT", StringComparison.OrdinalIgnoreCase)) &&
+                TianzhengReader.TryNativeSetText(ent.UnmanagedObject, seg.Translation)) return true;
             return false;
         }
 
@@ -677,21 +659,28 @@ namespace CadTranslate.Acad
         {
             try
             {
-                var msId = SymbolUtilityServices.GetBlockModelSpaceId(_db);
-                var ms = (BlockTableRecord)tr.GetObject(msId, OpenMode.ForWrite);
+                var sourceId = IdByHandle(seg.Handle);
+                if (!sourceId.IsValid) return false;
+                var sourceEntity = tr.GetObject(sourceId, OpenMode.ForRead) as Entity;
+                var ownerId = sourceEntity != null ? sourceEntity.OwnerId : ObjectId.Null;
+                if (ownerId.IsNull || !ownerId.IsValid) ownerId = SymbolUtilityServices.GetBlockModelSpaceId(_db);
+                var ms = (BlockTableRecord)tr.GetObject(ownerId, OpenMode.ForWrite);
                 var layer = string.IsNullOrWhiteSpace(settings.TianzhengOverlayLayer) ? (string.IsNullOrEmpty(seg.Layer) ? "0" : seg.Layer) : settings.TianzhengOverlayLayer;
                 EnsureLayer(tr, layer);
-                var mt = new MText
+                var dbText = new DBText
                 {
-                    Contents = seg.Translation ?? "",
+                    TextString = KeptOverlayText(settings, seg.Translation),
                     Layer = layer,
-                    TextHeight = seg.Height > 0 ? seg.Height : 2.5,
-                    Attachment = AttachmentPoint.TopLeft,
+                    Height = seg.Height > 0 ? seg.Height : 2.5,
+                    WidthFactor = seg.WidthFactor > 0 ? seg.WidthFactor : 1.0,
+                    Rotation = seg.Rotation,
+                    Position = KeptOverlayPosition(settings, seg),
+                    HorizontalMode = TextHorizontalMode.TextLeft,
+                    VerticalMode = TextVerticalMode.TextBase,
                 };
-                double offset = (seg.Height > 0 ? seg.Height : 2.5) * (settings.TianzhengOverlayOffsetFactor <= 0 ? 1.35 : settings.TianzhengOverlayOffsetFactor);
-                mt.Location = new Point3d(seg.InsertX, seg.InsertY - offset, seg.InsertZ);
-                ms.AppendEntity(mt);
-                tr.AddNewlyCreatedDBObject(mt, true);
+                dbText.AlignmentPoint = dbText.Position;
+                ms.AppendEntity(dbText);
+                tr.AddNewlyCreatedDBObject(dbText, true);
                 return true;
             }
             catch (Exception ex)
@@ -699,6 +688,30 @@ namespace CadTranslate.Acad
                 result.Errors.Add("创建叠加译文失败：" + ex.Message);
                 return false;
             }
+        }
+
+        public static string KeptOverlayText(AppSettings settings, string translation)
+        {
+            if (!settings.KeepOriginal) return translation ?? "";
+            if (settings.KeptTranslationSeparator == " / ") return " / " + (translation ?? "");
+            return translation ?? "";
+        }
+
+        public static Point3d KeptOverlayPosition(AppSettings settings, TextSegment segment)
+        {
+            var origin = new Point3d(segment.InsertX, segment.InsertY, segment.InsertZ);
+            var baseline = Vector3d.XAxis.RotateBy(segment.Rotation, Vector3d.ZAxis).GetNormal();
+            var down = baseline.CrossProduct(Vector3d.ZAxis).GetNormal();
+            double height = segment.Height > 0 ? segment.Height : 2.5;
+            if (settings.KeptTranslationSeparator == "\n")
+            {
+                double factor = settings.TianzhengOverlayOffsetFactor <= 0 ? 1.35 : settings.TianzhengOverlayOffsetFactor;
+                return origin + down * (height * factor);
+            }
+            string[] lines = (segment.Source ?? "").Replace("\r", "").Split('\n');
+            double width = lines.Select(x => EstimateWidth(x, height, segment.WidthFactor > 0 ? segment.WidthFactor : 1.0)).DefaultIfEmpty(0).Max();
+            double gap = settings.KeptTranslationSeparator == " / " ? height * 0.2 : height * 0.45;
+            return origin + baseline * (width + gap);
         }
 
         private void EnsureLayer(Transaction tr, string layer)
@@ -736,6 +749,40 @@ namespace CadTranslate.Acad
                 }
             }
             return TextCodec.SingleLine(s);
+        }
+
+        private static string EscapeMText(string text)
+        {
+            return (text ?? "").Replace("\\", "\\\\").Replace("{", "\\{").Replace("}", "\\}")
+                .Replace("\r\n", " ").Replace("\r", " ").Replace("\n", " ");
+        }
+
+        public static string AppendKeptMTextContents(string sourceContents, string translation, AppSettings settings)
+        {
+            return "{" + (sourceContents ?? "") + "}" + settings.KeptTranslationMTextSeparator + "{" + EscapeMText(translation) + "}";
+        }
+
+        private static string BuildKeptMTextContents(MTextPlan plan, IDictionary<int, string> translated, AppSettings settings)
+        {
+            // 分隔完整的原文与译文，不能在格式片段或堆叠分数内部插入换行。
+            string original = (plan.Parsed.Padding ?? "") + (plan.Parsed.Contents ?? "");
+            return "{" + original + "}" + settings.KeptTranslationMTextSeparator + "{" + BuildTranslatedMTextContents(plan, translated) + "}";
+        }
+
+        private static string BuildTranslatedMTextContents(MTextPlan plan, IDictionary<int, string> translated)
+        {
+            var sb = new StringBuilder(plan.Parsed.Padding ?? "");
+            for (int i = 0; i < plan.Parsed.Segments.Count; i++)
+            {
+                var part = plan.Parsed.Segments[i];
+                int segmentId;
+                string target;
+                if (part.Translatable && plan.PartToSegId.TryGetValue(i, out segmentId) && translated.TryGetValue(segmentId, out target))
+                    sb.Append(EscapeMText(target));
+                else
+                    sb.Append(part.Translatable ? EscapeMText(part.Text) : part.Text);
+            }
+            return sb.ToString();
         }
 
         private static double EstimateWidth(string s, double height, double widthFactor)
@@ -781,29 +828,9 @@ namespace CadTranslate.Acad
             }
             if (translated.Count == 0) return false;
 
-            var sb = new StringBuilder();
-            sb.Append(mp.Parsed.Padding ?? "");
-            var parts = mp.Parsed.Segments;
-            for (int i = 0; i < parts.Count; i++)
-            {
-                var s = parts[i];
-                if (!s.Translatable) { sb.Append(s.Text); continue; }
-                int segId;
-                string trp;
-                if (mp.PartToSegId.TryGetValue(i, out segId) && translated.TryGetValue(segId, out trp))
-                {
-                    // 保留译文，前面若有空格则保留一个
-                    sb.Append(trp);
-                }
-                else sb.Append(s.Text);
-            }
-            var newContents = sb.ToString();
-            if (settings.KeepOriginal)
-            {
-                // 保留原文：原 MTEXT 内容后直接拼接译文内容，不插入空格或换行。
-                var originalRaw = first.Segment.MTextRaw ?? "";
-                if (!string.IsNullOrEmpty(originalRaw)) newContents = originalRaw + newContents;
-            }
+            string newContents = settings.KeepOriginal
+                ? BuildKeptMTextContents(mp, translated, settings)
+                : BuildTranslatedMTextContents(mp, translated);
 
             if (ent is MText)
             {

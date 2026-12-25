@@ -11,6 +11,12 @@ TestResults/
 .env
 .env.*
 **/settings.json
+**/settings*.json
+**/cache.json
+**/model-cache*.json
+**/model_cache*.json
+**/modelcache*.json
+**/credentials*.json
 **/*backup*.json
 
 # Generated diagnostics and CAD backup/output files

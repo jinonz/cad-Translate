@@ -147,7 +147,6 @@ namespace CadTranslate.Acad
             ctx.Collect.IncludeMText = settings.TranslateMText;
             ctx.Collect.IncludeDimensionText = settings.TranslateDimensionText;
             ctx.Collect.IncludeLeaderText = settings.TranslateLeaderText;
-            ctx.Collect.TianzhengMode = settings.TianzhengMode;
             var exec = new TranslationExecutor(doc, ctx);
 
             // 按 Esc 取消：翻译期间启用低级键盘钩子
@@ -252,7 +251,6 @@ namespace CadTranslate.Acad
                 IncludeDimensionText = settings.TranslateDimensionText,
                 IncludeLeaderText = settings.TranslateLeaderText,
                 IncludeTianzheng = true,
-                TianzhengMode = settings.TianzhengMode,
                 OverlayLayer = settings.TianzhengOverlayLayer,
                 OverlayOffsetEnabled = settings.TianzhengOverlayOffsetEnabled,
                 OverlayOffsetFactor = settings.TianzhengOverlayOffsetFactor,

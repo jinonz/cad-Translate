@@ -55,6 +55,53 @@ class Program
         {
             var s = AppSettings.CreateDefault();
             Check("settings-default", s.Services.Count == 0 && s.TargetLanguage == "zh-CN");
+            Check("keep-layout-default", s.KeepOriginalLayout == "slash" && s.KeptTranslationLayoutName == "斜杠分隔");
+            Check("keep-layout-slash", s.KeptTranslationSeparator == " / " && s.AppendKeptTranslation("English ", "中文") == "English / 中文");
+            s.KeepOriginalLayout = "inline";
+            Check("keep-layout-inline", s.KeptTranslationSeparator == "  " && s.AppendKeptTranslation("English ", "中文") == "English  中文");
+            s.KeepOriginalLayout = "newline";
+            Check("keep-layout-newline", s.KeptTranslationSeparator == "\n" && s.KeptTranslationMTextSeparator == "\\P" && s.AppendKeptTranslation("English", "中文") == "English\n中文");
+            Check("keep-layout-dimension-newline", s.KeptTranslationDimensionSeparator == "\\X" && s.AppendKeptDimensionTranslation("English", "中文") == "English\\X中文");
+            SettingsStore.Normalize(s);
+            Check("keep-layout-normalize", s.KeepOriginalLayout == "newline" && s.KeepOriginalSeparator == "\n");
+            using (var stream = new MemoryStream())
+            {
+                var serializer = new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(AppSettings));
+                serializer.WriteObject(stream, s);
+                stream.Position = 0;
+                var restoredLayout = (AppSettings)serializer.ReadObject(stream);
+                SettingsStore.Normalize(restoredLayout);
+                Check("keep-layout-roundtrip", restoredLayout.KeepOriginalLayout == "newline" && restoredLayout.KeptTranslationMTextSeparator == "\\P");
+            }
+            var unknownLayout = new AppSettings { KeepOriginalLayout = "unexpected" };
+            SettingsStore.Normalize(unknownLayout);
+            Check("keep-layout-unknown-fallback", unknownLayout.KeepOriginalLayout == "slash" && unknownLayout.KeptTranslationSeparator == " / ");
+        }
+
+        // ---------- One writeback choice for normal and Tianzheng text ----------
+        foreach (bool keep in new[] { false, true })
+        {
+            foreach (var legacy in new[] { null, "", "unexplode", "explode", "attach", "lisp", "overlay", "managed", "unknown" })
+            {
+                var unified = new AppSettings { KeepOriginal = keep, TianzhengMode = legacy };
+                string expected = keep ? "overlay" : "managed";
+                Check("writeback-ignores-legacy-" + keep + "-" + (legacy ?? "null"), unified.EffectiveTianzhengMode == expected);
+                SettingsStore.Normalize(unified);
+                Check("writeback-normalize-" + keep + "-" + (legacy ?? "null"), unified.KeepOriginal == keep && unified.TianzhengMode == expected);
+            }
+            var toggled = new AppSettings { KeepOriginal = keep };
+            toggled.KeepOriginal = !keep;
+            Check("writeback-toggle-" + keep, toggled.EffectiveTianzhengMode == (!keep ? "overlay" : "managed"));
+            SettingsStore.Normalize(toggled);
+            using (var stream = new MemoryStream())
+            {
+                var serializer = new System.Runtime.Serialization.Json.DataContractJsonSerializer(typeof(AppSettings));
+                serializer.WriteObject(stream, toggled);
+                stream.Position = 0;
+                var restored = (AppSettings)serializer.ReadObject(stream);
+                SettingsStore.Normalize(restored);
+                Check("writeback-roundtrip-" + keep, restored.KeepOriginal == !keep && restored.TianzhengMode == restored.EffectiveTianzhengMode);
+            }
         }
 
         // ---------- Client: OpenAI compatible ----------
@@ -78,6 +125,19 @@ class Program
         };
         var cc = ClientFactory.Create(custom, settings);
         Check("custom-single", cc.Translate("Hello", "en", "zh-CN") == "译[Hello]", cc.Translate("Hello", "en", "zh-CN"));
+        var customModels = new CustomTemplateClient(new ServiceConfig
+        {
+            BaseUrl = "http://127.0.0.1:18080/echo", ModelListUrl = "http://127.0.0.1:18080/custom/models",
+            ApiKey = "test-key", TimeoutSeconds = 5
+        }).ListModels();
+        Check("custom-model-list", customModels.SequenceEqual(new[] { "custom-alpha", "custom-beta" }), string.Join(",", customModels));
+        var customUrlModels = new CustomTemplateClient(new ServiceConfig
+        {
+            BaseUrl = "http://127.0.0.1:18080/echo",
+            ModelListUrl = "http://127.0.0.1:18080/custom/models?model=$model&key=$apiKey",
+            Model = "model-with-space", ApiKey = "key with space", TimeoutSeconds = 5
+        }).ListModels();
+        Check("custom-model-list-url-variables", customUrlModels.SequenceEqual(customModels), string.Join(",", customUrlModels));
 
         // ---------- Client: DeepL ----------
         var deepl = new ServiceConfig { Name = "DeepL", Type = ProviderTypes.DeepL, BaseUrl = "http://127.0.0.1:18080/deepl/v2/translate", ApiKey = "k:fx" };

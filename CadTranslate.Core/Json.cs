@@ -148,9 +148,13 @@ namespace CadTranslate.Core
             if (s.Concurrency < 1) s.Concurrency = 1;
             if (s.Concurrency > 16) s.Concurrency = 16;
             if (s.RequestTimeoutSeconds < 3) s.RequestTimeoutSeconds = 3;
-            if (string.IsNullOrEmpty(s.TianzhengMode)) s.TianzhengMode = "unexplode";
-            // 按用户要求：保留原文时原文和译文直接相连，不自动插入空格或换行。
-            s.KeepOriginalSeparator = "";
+            // 旧字段只作兼容输出，不能覆盖统一的“保留原文”选择，也不能恢复炸开模式。
+            s.TianzhengMode = s.EffectiveTianzhengMode;
+            // 新增的原文/译文排版字段按 slash 兼容旧配置；未知值安全回退到默认。
+            var layout = (s.KeepOriginalLayout ?? "").Trim().ToLowerInvariant();
+            if (layout != "inline" && layout != "newline" && layout != "slash") layout = "slash";
+            s.KeepOriginalLayout = layout;
+            s.KeepOriginalSeparator = s.KeptTranslationSeparator;
             foreach (var svc in s.Services)
             {
                 if (svc.Id == null) svc.Id = Guid.NewGuid().ToString("N");
@@ -159,6 +163,7 @@ namespace CadTranslate.Core
                 if (svc.BaseUrl == null) svc.BaseUrl = "";
                 if (svc.ApiKey == null) svc.ApiKey = "";
                 if (svc.Model == null) svc.Model = "";
+                if (svc.ModelListUrl == null) svc.ModelListUrl = "";
                 if (svc.ApiPath == null) svc.ApiPath = "";
                 if (svc.ExtraHeaders == null) svc.ExtraHeaders = "";
                 if (svc.ExtraBody == null) svc.ExtraBody = "";

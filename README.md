@@ -25,11 +25,11 @@ MSBuild.exe CadTranslate.Acad/CadTranslate.Acad.csproj /p:Configuration=Release 
 
 ### 方式 A：应用包自动加载（推荐）
 
-从 GitHub Releases 下载 `CadTranslate-v1.0.1.zip`，解压后将其中的 `CadTranslate` 文件夹整体复制到：
+从 [最新发布页](https://github.com/jinonz/cad-Translate/releases/latest) 下载 `CadTranslate-v1.0.3.zip`，将包内 `CadTranslate/` 文件夹中的四个文件复制到以下目录（没有该目录时新建），不要再嵌套一层子目录：
 
 `%APPDATA%\Autodesk\ApplicationPlugins\CadTranslate.bundle\`
 
-重启 AutoCAD 即可自动加载。压缩包中有主插件 `CadTranslate.dll`、依赖 `CadTranslate.Core.dll` 和自动加载清单 `PackageContents.xml`。
+重启 AutoCAD 即可自动加载。压缩包仅含主插件 `CadTranslate.dll`、依赖 `CadTranslate.Core.dll`、`CadTranslate.lsp` 和自动加载清单 `PackageContents.xml`，不含本地模型配置、API Key、译文缓存或个人设置。更新不会覆盖 `%APPDATA%\CadTranslate\` 下的已有配置。
 
 ### 方式 B：拖入 LSP 加载
 
@@ -65,16 +65,24 @@ MSBuild.exe CadTranslate.Acad/CadTranslate.Acad.csproj /p:Configuration=Release 
 
 OpenAI 兼容地址可填写根地址、以 `/v1` 结尾的地址或完整 `/chat/completions` 地址。服务窗口提供连接测试和模型列表获取功能。
 
-自定义模板支持 `$contentJson`、`$content`、`$source`、`$target`、`$apiKey`；响应字段路径例如 `data.result`、`choices.0.message.content`。
+自定义模板支持 `$contentJson`、`$content`、`$source`、`$target`、`$model`、`$apiKey`；响应字段路径例如 `data.result`、`choices.0.message.content`。可填写可选“模型列表 URL”（独立 GET 请求，支持 `$apiKey`、`$model`、`$sourceLang`、`$targetLang`；JSON 支持 `data[].id`、`models[].name` 或 `items[]`），然后点击获取模型；留空该 URL 时仍可在模型框手动输入模型名。
 
 免费接口可用性取决于网络、配额和服务方策略，不能保证长期可用。在线服务会接收到待翻译的图纸文字；处理保密图纸前请确认数据政策，或使用经过授权的本地服务。
 
 ### 替换原文 / 保留原文
 
-在主窗口“回填方式”、高级设置或多模型结果窗口中选择：
+在主窗口唯一的“翻译选项”中选择替换或保留原文，统一适用于普通 CAD 文字和天正文字。高级设置中的“原文与译文显示方式”独立保存，可选同行并列、换行或斜杠分隔；多模型结果窗口中的保留原文选项沿用此排版设置。
 
-- **替换原文（直接翻译）**：用译文替换文字内容。
-- **保留原文 + 追加译文**：译文紧接原文，不自动插入空格或换行。
+- **替换原文（直接翻译）**：用译文原位替换文字内容；天正接口不可用时跳过并提示，不改为叠加或炸开。
+- **保留原文 + 按高级设置排版**：在“高级设置 → 普通 CAD 文字排版 → 原文与译文显示方式”中选择，设置会保存，下次打开仍然生效。
+
+| 显示方式 | 效果 |
+|---|---|
+| 同行并列 | `原文  译文`（空格分隔；天正的独立译文沿文字方向接排） |
+| 换行 | 原文在上、译文在下 |
+| 斜杠分隔（默认） | `原文 / 译文` |
+
+选择“换行”时，TEXT 保留原对象并在其下方创建同格式译文；块属性转为多行属性以保留所属块；MTEXT 和多重引线使用段落换行；标注使用 CAD 标注的第二行控制码。天正对象仍保留原对象，在其所属空间新增译文文字。
 
 ### 多模型对比
 
@@ -89,15 +97,16 @@ OpenAI 兼容地址可填写根地址、以 `/v1` 结尾的地址或完整 `/cha
 
 批量引擎支持 TEXT、MTEXT、块属性、标注覆盖文字、多重引线，以及可选的块定义文字；默认跳过中文、纯数字和空文本。修改块定义会影响所有同名块参照。
 
-批量引擎按段处理 MTEXT，尽量保留格式控制码。多模型对比采用整段译文：替换模式会替换原有段内格式；追加模式保留原始 Contents 并追加转义后的译文。位置、字高等对象属性不变。重要图纸请先备份，翻译后检查显示效果。
+批量引擎按段处理 MTEXT，尽量保留格式控制码。多模型对比采用整段译文，并沿用高级设置中的显示方式。追加模式下对象位置、字高等属性保持不变；选择“换行”时 TEXT 会在原文下方新增同格式译文对象。重要图纸请先备份，翻译后检查显示效果。
 
 批量翻译可用 Esc / “取消”中止；网络请求可能需等到超时才结束。已完成部分会按执行结果回填，可尝试 AutoCAD 的撤销操作恢复。
 
-### 天正文字
+### 天正对象保护
 
-- 炸开后翻译：会转换对象，可能丢失天正专有属性。
-- 保留原对象并叠加译文：在单独图层生成译文。
-- 尝试直接修改：依赖对应天正版本提供的接口，失败时可能跳过。
+- 不再有独立的“天正对象处理”选项，避免与“翻译选项”重复或互相覆盖；两类文字共用 `KeepOriginal` 设置。
+- 两种翻译选项均不炸开、不删除天正原对象。替换只通过天正文字接口修改内容，接口不可用时跳过并提示。
+- 保留原文时，在源对象所属空间新增译文文字：同行/斜杠模式根据原文宽度估算接排位置，换行模式放在下方。“天正译文位置”只调整换行模式的下移距离，真实天正对象的字形与对齐仍需在图纸副本中检查。
+- 旧 `TianzhengMode` 字段不再决定行为，保存时按统一选项同步为 `managed` / `overlay`；旧炸开模式不会被执行。
 
 无界面 AutoCAD 无法充分验证天正对象。更稳妥的方式是先用天正导出 T3 / 普通 CAD 文字，再在副本上翻译。多模型对比目前只收集直接选中的普通文字、标注覆盖文字和多重引线，不展开块定义或天正自定义对象。
 
@@ -107,6 +116,10 @@ OpenAI 兼容地址可填写根地址、以 `/v1` 结尾的地址或完整 `/cha
 - `%APPDATA%\CadTranslate\cache.json` 可能包含图纸原文和译文。
 - 不要公开配置、缓存、用户备份或含敏感内容的测试图纸。
 - 本仓库通过 `.gitignore` 排除构建产物、用户设置备份、日志和本地图纸；发布前仍须审查暂存文件。
+
+## 发布打包
+
+完成 Release 构建后，运行 `scripts/package-release.ps1 -Version 1.0.3`。脚本只从明确列出的四个输入文件生成 ZIP，不读取 `%APPDATA%\CadTranslate\` 下的配置、模型数据或缓存。安装包在 GitHub Releases 提供，源码仓库不再保留旧版 ZIP。
 
 ## 测试
 
@@ -120,7 +133,9 @@ python tests/mock_server.py 18080
 
 再在 PowerShell 运行 `tests/run-tests.ps1`，传入 MSBuild 可执行文件路径。测试包括核心编解码、默认设置、客户端、批量引擎、服务编辑窗口和多模型结果切换/采用防护。脚本输出失败时以非零状态退出。
 
-自动化测试不能代替 AutoCAD 内的真实交互验证。功能区、多文档交互和天正运行时需要在实际 CAD 环境中检查。
+`tests/run-cad-tests.ps1` 使用相同 MSBuild 参数，在 AutoCAD Core Console 中测试三种排版、旋转 TEXT、块属性、MTEXT、标注和天正译文位置计算；只创建临时数据库，不改动用户图纸。它测试已构建的 Release DLL，先运行常规测试脚本完成构建。
+
+自动化测试不能代替 AutoCAD 内的真实交互验证。功能区、多文档交互和真实天正运行时需要在实际 CAD 环境中检查。
 
 ## 目录
 

@@ -717,6 +717,7 @@ namespace CadTranslate.Core
                 .Replace("$text", input)
                 .Replace("$source", sourceLang ?? "")
                 .Replace("$target", targetLang ?? "")
+                .Replace("$model", _cfg.Model ?? "")
                 .Replace("$sourceLang", Languages.GoogleCode(sourceLang))
                 .Replace("$targetLang", Languages.GoogleCode(targetLang))
                 .Replace("$apiKey", _cfg.ApiKey ?? "");
@@ -726,8 +727,9 @@ namespace CadTranslate.Core
             HttpHelpers.ApplyHeaderLines(h, (_cfg.RequestHeaders ?? "")
                 .Replace("$apiKey", _cfg.ApiKey ?? "")
                 .Replace("$sourceLang", Languages.GoogleCode(sourceLang))
-                .Replace("$targetLang", Languages.GoogleCode(targetLang)));
-            HttpHelpers.ApplyHeaderLines(h, _cfg.ExtraHeaders);
+                .Replace("$targetLang", Languages.GoogleCode(targetLang))
+                .Replace("$model", _cfg.Model ?? ""));
+            HttpHelpers.ApplyHeaderLines(h, (_cfg.ExtraHeaders ?? "").Replace("$model", _cfg.Model ?? ""));
             var resp = HttpHelpers.Send(method, Url, h, method == "GET" ? null : body, _cfg.TimeoutSeconds);
             string raw;
             if (string.IsNullOrWhiteSpace(_cfg.ResponsePath)) raw = resp;
@@ -758,7 +760,9 @@ namespace CadTranslate.Core
                 if (b.Length == 0) throw new TranslateException("自定义模板未填写 API 地址");
                 return b
                     .Replace("$source", Uri.EscapeDataString(Languages.GoogleCode(sourceLang0)))
-                    .Replace("$target", Uri.EscapeDataString(Languages.GoogleCode(targetLang0)));
+                    .Replace("$target", Uri.EscapeDataString(Languages.GoogleCode(targetLang0)))
+                    .Replace("$model", Uri.EscapeDataString(_cfg.Model ?? ""))
+                    .Replace("$apiKey", Uri.EscapeDataString(_cfg.ApiKey ?? ""));
             }
         }
 
@@ -777,6 +781,7 @@ namespace CadTranslate.Core
                 .Replace("$text", contentJsonNoQuotes)
                 .Replace("$source", sourceLang ?? "")
                 .Replace("$target", targetLang ?? "")
+                .Replace("$model", _cfg.Model ?? "")
                 .Replace("$sourceLang", Languages.GoogleCode(sourceLang))
                 .Replace("$targetLang", Languages.GoogleCode(targetLang))
                 .Replace("$apiKey", _cfg.ApiKey ?? "");
@@ -786,8 +791,9 @@ namespace CadTranslate.Core
             HttpHelpers.ApplyHeaderLines(h, (_cfg.RequestHeaders ?? "")
                 .Replace("$apiKey", _cfg.ApiKey ?? "")
                 .Replace("$sourceLang", Languages.GoogleCode(sourceLang))
-                .Replace("$targetLang", Languages.GoogleCode(targetLang)));
-            HttpHelpers.ApplyHeaderLines(h, _cfg.ExtraHeaders);
+                .Replace("$targetLang", Languages.GoogleCode(targetLang))
+                .Replace("$model", _cfg.Model ?? ""));
+            HttpHelpers.ApplyHeaderLines(h, (_cfg.ExtraHeaders ?? "").Replace("$model", _cfg.Model ?? ""));
             var resp = HttpHelpers.Send(method, Url, h, method == "GET" ? null : body, _cfg.TimeoutSeconds);
             if (string.IsNullOrWhiteSpace(_cfg.ResponsePath))
             {
@@ -821,7 +827,35 @@ namespace CadTranslate.Core
         }
 
         public string TestConnection() { return Translate("Hello", "en", "zh-CN"); }
-        public List<string> ListModels() { return new List<string>(); }
+
+        public List<string> ListModels()
+        {
+            var url = (_cfg.ModelListUrl ?? "").Trim();
+            if (url.Length == 0) return new List<string>();
+            url = url.Replace("$apiKey", Uri.EscapeDataString(_cfg.ApiKey ?? ""))
+                     .Replace("$model", Uri.EscapeDataString(_cfg.Model ?? ""))
+                     .Replace("$sourceLang", Uri.EscapeDataString(Languages.GoogleCode(sourceLang0)))
+                     .Replace("$targetLang", Uri.EscapeDataString(Languages.GoogleCode(targetLang0)));
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { { "Accept", "application/json" } };
+            if (!string.IsNullOrWhiteSpace(_cfg.ApiKey)) headers["Authorization"] = "Bearer " + _cfg.ApiKey.Trim();
+            HttpHelpers.ApplyHeaderLines(headers, (_cfg.RequestHeaders ?? "").Replace("$apiKey", _cfg.ApiKey ?? "").Replace("$model", _cfg.Model ?? "").Replace("$sourceLang", Languages.GoogleCode(sourceLang0)).Replace("$targetLang", Languages.GoogleCode(targetLang0)));
+            HttpHelpers.ApplyHeaderLines(headers, (_cfg.ExtraHeaders ?? "").Replace("$model", _cfg.Model ?? ""));
+            var response = HttpHelpers.Send("GET", url, headers, null, _cfg.TimeoutSeconds);
+            object parsed;
+            try { parsed = Json.Deserialize(response); }
+            catch (Exception ex) { throw new TranslateException("模型列表响应不是合法 JSON：" + ex.Message, ex); }
+            var candidates = Json.GetPath(parsed, "data") as System.Collections.IList ??
+                             Json.GetPath(parsed, "models") as System.Collections.IList ??
+                             Json.GetPath(parsed, "items") as System.Collections.IList;
+            if (candidates == null) return new List<string>();
+            return candidates.Cast<object>().Select(item =>
+            {
+                if (item is string) return (string)item;
+                return Json.ScalarToString(Json.GetPath(item, "id")) ??
+                       Json.ScalarToString(Json.GetPath(item, "name")) ??
+                       Json.ScalarToString(Json.GetPath(item, "model"));
+            }).Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name).ToList();
+        }
     }
 
     /// <summary>

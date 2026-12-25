@@ -49,6 +49,9 @@ class H(BaseHTTPRequestHandler):
                 {"id": "mock-chat-pro", "object": "model"},
             ]})
             return
+        if self.path.startswith("/custom/models"):
+            self._send(200, {"models": [{"name": "custom-alpha"}, {"id": "custom-beta"}]})
+            return
         self._send(404, {"error": {"message": "not found"}})
     def do_POST(self):
         n = int(self.headers.get("Content-Length", "0"))

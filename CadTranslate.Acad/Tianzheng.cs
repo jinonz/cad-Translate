@@ -13,7 +13,7 @@ namespace CadTranslate.Acad
     ///  1. 动态调用托管包装的 AcDbText（天正对象通常派生自 AcDbText/AcDbMText，若其派生类由托管加载器识别可访问 Text/Contents）
     ///  2. 对天正导出的 C++ 原生函数做 DllImport（tch_kernal.arx 中的 ?GetText@TDbText@@... ）
     ///  3. 对于代理对象，通过 acdbEntGetX (AutoLISP 同原理) 获取 DXF 组码 1 的文字内容
-    /// 任一途径成功即返回内容；全部失败则返回 null，由调用方决定是否炸开对象后再翻译。
+    /// 任一途径成功即返回内容；全部失败则返回 null，由调用方跳过并保留原对象，绝不炸开。
     /// 所有入口都做了 try/catch，天正未安装或版本不匹配时不影响其它功能。
     /// </summary>
     public static class TianzhengReader

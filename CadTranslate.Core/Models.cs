@@ -83,6 +83,8 @@ namespace CadTranslate.Core
         [DataMember] public string BaseUrl = "";
         [DataMember] public string ApiKey = "";
         [DataMember] public string Model = "";
+        /// <summary>自定义模板的可选 GET 模型列表地址，响应支持 data[].id / models[].name。</summary>
+        [DataMember] public string ModelListUrl = "";
         [DataMember] public double Temperature = 0.1;
         [DataMember] public int TimeoutSeconds = 60;
         /// <summary>额外的请求头，每行一个： Header: value 。键与请求头名称匹配(key)时整体替换值。</summary>
@@ -157,10 +159,12 @@ namespace CadTranslate.Core
         [DataMember] public int RequestTimeoutSeconds = 60;
         /// <summary>是否翻译块定义内的文字（块内定义位置修改会影响所有块参照）。</summary>
         [DataMember] public bool TranslateBlockDefinitions = true;
-        /// <summary>false(默认)=用译文替换原文；true=保留原文并在同一文字对象中追加译文（原文 + 换行 + 译文）。</summary>
+        /// <summary>统一翻译选项：false=原位替换；true=保留原文并按 KeepOriginalLayout 排版，天正保留原对象并新增译文文字；均不炸开对象。</summary>
         [DataMember] public bool KeepOriginal = false;
-        /// <summary>保留原文时追加译文的前缀（空则用换行分隔）。</summary>
-        [DataMember] public string KeepOriginalSeparator = "";
+        /// <summary>保留原文时原文与译文的排版：inline（同行）、newline（换行）、slash（斜杠，默认）。</summary>
+        [DataMember] public string KeepOriginalLayout = "slash";
+        /// <summary>旧版兼容字段；新代码按 KeepOriginalLayout 计算实际分隔符。</summary>
+        [DataMember] public string KeepOriginalSeparator = " / ";
         /// <summary>是否翻译带属性的块（AttributeReference）。</summary>
         [DataMember] public bool TranslateAttributes = true;
         /// <summary>是否翻译 MTEXT 的 控制码/格式 外的文字。</summary>
@@ -188,8 +192,57 @@ namespace CadTranslate.Core
         /// <summary>是否翻译块参照/引线等的属性文字（TEXT/MTEXT 在块中由 TranslateBlockDefinitions 控制）。</summary>
         [DataMember] public bool TranslateHatchPatternText = false;
         [DataMember] public bool TranslateLeaderText = true;
-        /// <summary>天正自定义对象（TCH_TEXT / TCH_MTEXT 等）的翻译方式：unexplode(先炸开再翻译，会丢失天正对象属性) / attach(保留原对象，在旁边叠加译文) / lisp(调用天正命令修改文字) </summary>
-        [DataMember] public string TianzhengMode = "unexplode";
+        /// <summary>旧版独立天正模式，仅为兼容旧配置保留；运行时使用 KeepOriginal，保存时同步为 managed / overlay。</summary>
+        [DataMember] public string TianzhengMode = "managed";
+        /// <summary>统一选项对应的天正回填策略；忽略旧配置中的独立模式，永不选择炸开。</summary>
+        public string EffectiveTianzhengMode { get { return KeepOriginal ? "overlay" : "managed"; } }
+
+        public string KeptTranslationSeparator
+        {
+            get
+            {
+                switch ((KeepOriginalLayout ?? "slash").Trim().ToLowerInvariant())
+                {
+                    case "inline": return "  ";
+                    case "newline": return "\n";
+                    default: return " / ";
+                }
+            }
+        }
+
+        public string KeptTranslationLayoutName
+        {
+            get
+            {
+                switch ((KeepOriginalLayout ?? "slash").Trim().ToLowerInvariant())
+                {
+                    case "inline": return "同行并列";
+                    case "newline": return "换行";
+                    default: return "斜杠分隔";
+                }
+            }
+        }
+
+        public string KeptTranslationMTextSeparator
+        {
+            get { return (KeepOriginalLayout ?? "slash").Trim().ToLowerInvariant() == "newline" ? "\\P" : KeptTranslationSeparator; }
+        }
+
+        public string KeptTranslationDimensionSeparator
+        {
+            get { return (KeepOriginalLayout ?? "slash").Trim().ToLowerInvariant() == "newline" ? "\\X" : KeptTranslationSeparator; }
+        }
+
+        public string AppendKeptTranslation(string source, string translation)
+        {
+            return (source ?? "").TrimEnd() + KeptTranslationSeparator + (translation ?? "");
+        }
+
+        public string AppendKeptDimensionTranslation(string source, string translation)
+        {
+            return (source ?? "").TrimEnd() + KeptTranslationDimensionSeparator + (translation ?? "");
+        }
+
         /// <summary>天正叠加译文模式：译文层名，空则使用原对象图层。</summary>
         [DataMember] public string TianzhengOverlayLayer = "0";
         [DataMember] public bool TianzhengOverlayOffsetEnabled = true;

@@ -53,13 +53,18 @@ namespace CadTranslate.Acad.UI
         private readonly ServiceConfig _cfg;
         public ServiceConfig Result { get; private set; }
         private ComboBox _cmbType;
-        private TextBox _txtName, _txtUrl, _txtKey, _txtModel, _txtPath, _txtHeaders, _txtExtraBody, _txtSystemPrompt, _txtUserPrompt, _txtLangMap, _txtAppId, _txtBody, _txtRespPath;
+        private TextBox _txtName, _txtUrl, _txtKey, _txtModel, _txtModelListUrl, _txtPath, _txtHeaders, _txtExtraBody, _txtSystemPrompt, _txtUserPrompt, _txtLangMap, _txtAppId, _txtBody, _txtRespPath;
         private NumericUpDown _numTemp, _numTimeout;
         private RadioButton _rdoFree, _rdoPro;
         private CheckBox _chkEnabled;
         private Button _btnModels, _btnTest, _btnOk, _btnCancel;
+        private readonly ToolTip _toolTip = new ToolTip();
         private Label _lblStatus, _lblTypeHint;
-        private Panel _pnlOpenAi, _pnlDeepL, _pnlBaidu, _pnlCustom, _pnlPath, _rowCustom;
+        private Panel _pnlOpenAi, _pnlDeepL, _pnlBaidu, _pnlPath;
+        private readonly Dictionary<Control, Label> _rowLabels = new Dictionary<Control, Label>();
+        private readonly Dictionary<Control, TableLayoutPanel> _rowTables = new Dictionary<Control, TableLayoutPanel>();
+        private readonly Dictionary<Control, int> _rowIndexes = new Dictionary<Control, int>();
+        private readonly Dictionary<Control, float> _rowHeights = new Dictionary<Control, float>();
         private List<string> _models = new List<string>();
         private string _lastTypeName = "";
 
@@ -68,16 +73,22 @@ namespace CadTranslate.Acad.UI
             _cfg = cfg != null ? cfg.Clone() : new ServiceConfig();
             if (string.IsNullOrEmpty(_cfg.Name)) _cfg.Name = "新服务";
             Text = isNew ? "添加翻译服务" : "编辑翻译服务";
-            Width = 720; Height = 760;
-            MinimumSize = new Size(640, 560);
+            Width = 860; Height = 840;
+            MinimumSize = new Size(760, 640);
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Microsoft YaHei UI", 9.5f);
-            AutoScroll = true;
+            AutoScaleMode = AutoScaleMode.Font;
 
-            var tbl = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoScroll = true, Padding = new Padding(12) };
-            tbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
+            var scrollHost = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+            var tbl = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, AutoScroll = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(12), GrowStyle = TableLayoutPanelGrowStyle.AddRows };
+            scrollHost.Controls.Add(tbl);
+            scrollHost.Resize += (s, e) =>
+            {
+                tbl.Width = Math.Max(500, scrollHost.ClientSize.Width - SystemInformation.VerticalScrollBarWidth);
+            };
+            Controls.Add(scrollHost);
+            tbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 145));
             tbl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            Controls.Add(tbl);
 
             // 类型
             AddRow(tbl, "服务类型", _cmbType = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill });
@@ -90,7 +101,7 @@ namespace CadTranslate.Acad.UI
             namePanel.Controls.Add(_txtName);
             AddRow(tbl, "服务名称*", namePanel);
 
-            _lblTypeHint = new Label { AutoSize = true, ForeColor = Color.DimGray, Padding = new Padding(0, 0, 0, 4) };
+            _lblTypeHint = new Label { AutoSize = false, Dock = DockStyle.Fill, Height = 26, ForeColor = Color.DimGray, Padding = new Padding(0, 0, 0, 4), AutoEllipsis = true };
             AddRow(tbl, "", _lblTypeHint);
 
             // API 地址
@@ -118,12 +129,19 @@ namespace CadTranslate.Acad.UI
             _pnlBaidu = AddRow(tbl, "百度 AppId", appIdPanel);
 
             // 模型行
-            var modelPanel = new Panel { Dock = DockStyle.Fill, Height = 30 };
-            _txtModel = new TextBox { Dock = DockStyle.Fill, Text = _cfg.Model };
-            _btnModels = new Button { Text = "获取模型列表", Dock = DockStyle.Right, Width = 110 };
-            modelPanel.Controls.Add(_txtModel);
-            modelPanel.Controls.Add(_btnModels);
+            var modelPanel = new Panel { Dock = DockStyle.Fill, Height = 36 };
+            var modelInputGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = Padding.Empty };
+            modelInputGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            modelInputGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 148));
+            modelInputGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            _txtModel = new TextBox { Dock = DockStyle.Fill, Text = _cfg.Model, MinimumSize = new Size(180, 24), Margin = new Padding(0, 2, 5, 2) };
+            _btnModels = new Button { Text = "获取模型列表", Dock = DockStyle.Fill, MinimumSize = new Size(140, 30), Margin = new Padding(1) };
+            modelInputGrid.Controls.Add(_txtModel, 0, 0);
+            modelInputGrid.Controls.Add(_btnModels, 1, 0);
+            modelPanel.Controls.Add(modelInputGrid);
             _pnlOpenAi = AddRow(tbl, "模型*", modelPanel);
+            _toolTip.SetToolTip(_txtModel, "可以直接手动输入模型名，也可以点击右侧获取模型列表。");
+            _btnModels.Visible = true;
 
             // DeepL 版本
             var deepLPanel = new FlowLayoutPanel { Dock = DockStyle.Fill, Height = 28 };
@@ -140,19 +158,16 @@ namespace CadTranslate.Acad.UI
             _numTimeout = new NumericUpDown { Minimum = 3, Maximum = 600, Value = Math.Max(3, Math.Min(600, _cfg.TimeoutSeconds)), Width = 100 };
             AddRow(tbl, "超时(秒)", _numTimeout);
 
-            // 自定义表单
-            _pnlCustom = new Panel { Dock = DockStyle.Fill, Height = 236 };
-            var ctbl = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, AutoSize = true };
-            ctbl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 110));
-            ctbl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            _pnlCustom.Controls.Add(ctbl);
-            AddRow(ctbl, "请求方法", _cmbMethod = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 100 });
+            // 自定义字段与普通字段共用主表格，避免嵌套面板隐藏后缩成一行。
+            AddRow(tbl, "请求方式", _cmbMethod = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120, IntegralHeight = false, Anchor = AnchorStyles.Left });
             _cmbMethod.Items.AddRange(new object[] { "POST", "GET" });
             _cmbMethod.SelectedItem = (_cfg.HttpMethod ?? "POST").ToUpperInvariant() == "GET" ? "GET" : "POST";
-            AddRow(ctbl, "请求头模板", _txtReqHeaders = new TextBox { Multiline = true, Height = 66, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, Text = _cfg.RequestHeaders ?? "", });
-            AddRow(ctbl, "请求体模板", _txtBody = new TextBox { Multiline = true, Height = 90, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9.5f), Text = _cfg.RequestBody ?? "", });
-            AddRow(ctbl, "响应字段路径", _txtRespPath = new TextBox { Dock = DockStyle.Fill, Text = _cfg.ResponsePath ?? "", });
-            _rowCustom = AddRow(tbl, "", _pnlCustom);
+            AddRow(tbl, "模型列表 URL", _txtModelListUrl = new TextBox { Dock = DockStyle.Fill, Text = _cfg.ModelListUrl ?? "" });
+            _toolTip.SetToolTip(_txtModelListUrl, "可留空。填写返回 data[].id、models[].name 或 items[] 的 HTTP GET 地址；可用 $apiKey 占位符。");
+            AddRow(tbl, "请求头模板", _txtReqHeaders = new TextBox { Multiline = true, Height = 72, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Vertical, Text = _cfg.RequestHeaders ?? "" });
+            _toolTip.SetToolTip(_cmbMethod, "模型列表地址使用 GET；这里选择的是翻译请求方式。");
+            AddRow(tbl, "请求体模板", _txtBody = new TextBox { Multiline = true, Height = 112, Dock = DockStyle.Fill, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9.5f), Text = _cfg.RequestBody ?? "" });
+            AddRow(tbl, "响应字段路径", _txtRespPath = new TextBox { Dock = DockStyle.Fill, Text = _cfg.ResponsePath ?? "" });
 
             // 额外请求头
             var headersPanel = new Panel { Dock = DockStyle.Fill, Height = 52 };
@@ -185,11 +200,18 @@ namespace CadTranslate.Acad.UI
             AddRow(tbl, "", _chkEnabled = new CheckBox { Text = "启用此服务", Checked = _cfg.Enabled, AutoSize = true });
 
             // 底部按钮
-            var bottom = new Panel { Dock = DockStyle.Bottom, Height = 56 };
-            _lblStatus = new Label { AutoSize = true, Left = 12, Top = 18, ForeColor = Color.DimGray, MaximumSize = new Size(320, 0) };
-            _btnTest = new Button { Text = "测试连接", Width = 90, Height = 32, Left = 350, Top = 10 };
-            _btnOk = new Button { Text = "保存", Width = 90, Height = 32, Left = 450, Top = 10 };
-            _btnCancel = new Button { Text = "取消", Width = 90, Height = 32, Left = 550, Top = 10 };
+            var bottom = new Panel { Dock = DockStyle.Bottom, Height = 64 };
+            _lblStatus = new Label { AutoSize = false, Left = 12, Top = 8, Height = 48, ForeColor = Color.DimGray, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top };
+            _btnTest = new Button { Text = "测试连接", Width = 90, Height = 32, Top = 10, Anchor = AnchorStyles.Right | AnchorStyles.Top };
+            _btnOk = new Button { Text = "保存", Width = 90, Height = 32, Top = 10, Anchor = AnchorStyles.Right | AnchorStyles.Top };
+            _btnCancel = new Button { Text = "取消", Width = 90, Height = 32, Top = 10, Anchor = AnchorStyles.Right | AnchorStyles.Top };
+            bottom.Resize += (s, e) =>
+            {
+                _btnCancel.Left = bottom.ClientSize.Width - 102;
+                _btnOk.Left = _btnCancel.Left - 98;
+                _btnTest.Left = _btnOk.Left - 98;
+                _lblStatus.Width = Math.Max(100, _btnTest.Left - 24);
+            };
             bottom.Controls.AddRange(new Control[] { _lblStatus, _btnTest, _btnOk, _btnCancel });
             Controls.Add(bottom);
 
@@ -218,13 +240,42 @@ namespace CadTranslate.Acad.UI
 
         private Panel AddRow(TableLayoutPanel tbl, string label, Control ctl)
         {
-            var l = new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Padding = new Padding(0, 5, 0, 0) };
+            float height = Math.Max(44, ctl.Height + 18);
+            var l = new Label { Text = label, AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true, Padding = new Padding(0, 2, 2, 2) };
             var row = tbl.RowCount; tbl.RowCount++;
-            tbl.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            tbl.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
             tbl.Controls.Add(l, 0, row);
             tbl.Controls.Add(ctl, 1, row);
-            var p = ctl as Panel;
-            return p;
+            _rowLabels[ctl] = l;
+            _rowTables[ctl] = tbl;
+            _rowIndexes[ctl] = row;
+            // 隐藏后 Dock=Fill 控件会缩小；恢复时不能再用其当前高度推算行高。
+            _rowHeights[ctl] = height;
+            tbl.PerformLayout();
+            return ctl as Panel;
+        }
+
+        protected override void ScaleControl(SizeF factor, BoundsSpecified specified)
+        {
+            base.ScaleControl(factor, specified);
+            if (_rowHeights != null)
+                foreach (var control in _rowHeights.Keys.ToArray())
+                    _rowHeights[control] *= factor.Height;
+        }
+
+        private void SetRowVisible(Control control, bool visible)
+        {
+            if (control == null) return;
+            control.Visible = visible;
+            Label label;
+            TableLayoutPanel table;
+            int row;
+            if (_rowLabels.TryGetValue(control, out label)) label.Visible = visible;
+            if (_rowTables.TryGetValue(control, out table) && _rowIndexes.TryGetValue(control, out row))
+            {
+                table.RowStyles[row].SizeType = SizeType.Absolute;
+                table.RowStyles[row].Height = visible ? _rowHeights[control] : 0;
+            }
         }
 
         private string CurrentType { get { return ProviderTypes.All[Math.Max(0, _cmbType.SelectedIndex)]; } }
@@ -240,20 +291,23 @@ namespace CadTranslate.Acad.UI
             bool isCustom = t == ProviderTypes.CustomTemplate;
             bool isFree = ProviderTypes.IsFree(t);
 
-            _pnlOpenAi.Visible = isOpenAi;
-            _pnlPath.Visible = isOpenAi;
-            _pnlExtraBody.Visible = isOpenAi;
-            _pnlDeepL.Visible = isDeepL;
-            _pnlBaidu.Visible = isBaidu;
-            _pnlCustom.Visible = isCustom;
-            if (_rowCustom != null) _rowCustom.Visible = isCustom;
+            SetRowVisible(_pnlOpenAi, isLlm || isCustom);
+            SetRowVisible(_pnlPath, isOpenAi);
+            SetRowVisible(_pnlExtraBody, isOpenAi);
+            SetRowVisible(_pnlDeepL, isDeepL);
+            SetRowVisible(_pnlBaidu, isBaidu);
+            SetRowVisible(_cmbMethod, isCustom);
+            SetRowVisible(_txtModelListUrl, isCustom);
+            SetRowVisible(_txtReqHeaders, isCustom);
+            SetRowVisible(_txtBody, isCustom);
+            SetRowVisible(_txtRespPath, isCustom);
+            SetRowVisible(_txtHeaders.Parent, !isFree);
+            SetRowVisible(_txtLangMap.Parent, isLlm);
             _txtSystemPrompt.Enabled = isLlm || isCustom;
             _txtUserPrompt.Enabled = isLlm;
-            _pnlUserPrompt.Visible = isLlm;
-            _btnModels.Visible = isLlm;
-            _txtLangMap.Visible = isLlm;
-            _numTemp.Visible = isLlm;
-            _txtHeaders.Visible = !isFree;
+            SetRowVisible(_pnlUserPrompt, isLlm);
+            _btnModels.Visible = isLlm || isCustom;
+            SetRowVisible(_numTemp, isLlm);
             _txtUrl.Enabled = !isFree;
             _txtKey.Enabled = !isFree;
             _txtUrl.BackColor = isFree ? SystemColors.Control : SystemColors.Window;
@@ -307,7 +361,8 @@ namespace CadTranslate.Acad.UI
             s.Name = _txtName.Text.Trim();
             s.BaseUrl = _txtUrl.Text.Trim();
             s.ApiKey = _txtKey.Text.Trim();
-            s.Model = string.IsNullOrWhiteSpace(_txtModel.Text) ? _cfg.Model : _txtModel.Text.Trim();
+            s.Model = _txtModel.Text.Trim();
+            s.ModelListUrl = _txtModelListUrl.Text.Trim();
             s.ApiPath = _txtPath.Text.Trim();
             s.ExtraHeaders = _txtHeaders.Text;
             s.ExtraBody = _txtExtraBody.Text.Trim();
@@ -331,7 +386,16 @@ namespace CadTranslate.Acad.UI
             try
             {
                 var cfg = ReadForm();
-                if (string.IsNullOrWhiteSpace(cfg.BaseUrl)) { _lblStatus.Text = "请先填写 API 地址"; return; }
+                if (cfg.Type == ProviderTypes.CustomTemplate && string.IsNullOrWhiteSpace(cfg.ModelListUrl))
+                {
+                    _lblStatus.Text = "请填写模型列表 URL；也可以取消获取并手动输入模型名。";
+                    return;
+                }
+                if (cfg.Type != ProviderTypes.CustomTemplate && string.IsNullOrWhiteSpace(cfg.BaseUrl))
+                {
+                    _lblStatus.Text = "请先填写 API 地址";
+                    return;
+                }
                 _btnModels.Enabled = false; _lblStatus.Text = "正在获取模型列表…";
                 var ctx = new System.Threading.SynchronizationContext();
                 Task.Run(() =>
@@ -344,6 +408,7 @@ namespace CadTranslate.Acad.UI
                         Invoke(new Action(() =>
                         {
                             _btnModels.Enabled = true;
+                            _lblStatus.ForeColor = Color.DimGray;
                             if (models == null || models.Count == 0)
                             {
                                 _lblStatus.Text = "该服务没有返回模型列表，请手动填写模型名。";
@@ -406,9 +471,9 @@ namespace CadTranslate.Acad.UI
             if (string.IsNullOrWhiteSpace(cfg.Name)) { MessageBox.Show(this, "请填写服务名称", "提示"); return; }
             bool free = cfg.Type == ProviderTypes.GoogleFree || cfg.Type == ProviderTypes.MyMemoryFree || cfg.Type == ProviderTypes.BingFree;
             if (!free && string.IsNullOrWhiteSpace(cfg.BaseUrl)) { MessageBox.Show(this, "请填写 API 地址", "提示"); return; }
-            if (cfg.Type == ProviderTypes.OpenAiCompatible || cfg.Type == ProviderTypes.Anthropic)
+            if (cfg.Type == ProviderTypes.OpenAiCompatible || cfg.Type == ProviderTypes.Anthropic || cfg.Type == ProviderTypes.CustomTemplate)
             {
-                if (string.IsNullOrWhiteSpace(cfg.Model)) { MessageBox.Show(this, "请填写或获取模型名", "提示"); return; }
+                if (string.IsNullOrWhiteSpace(cfg.Model)) { MessageBox.Show(this, "请手动填写模型名，或点击“获取模型列表”选择模型。", "提示"); return; }
             }
             if (cfg.Type == ProviderTypes.CustomTemplate && string.IsNullOrWhiteSpace(cfg.RequestBody) && cfg.HttpMethod == "POST") { MessageBox.Show(this, "自定义模板请填写请求体模板", "提示"); return; }
             Result = cfg;
@@ -530,57 +595,105 @@ namespace CadTranslate.Acad.UI
     {
         private readonly AppSettings _s;
         private NumericUpDown _numBatch, _numChars, _numConc, _numRetry, _numShort, _numOverlayFactor;
-        private CheckBox _chkChinese, _chkNumeric, _chkCache, _chkGlossaryLlm, _chkMText, _chkDim, _chkLeader, _chkWidth, _chkLayer, _chkKeep;
+        private ComboBox _cmbKeepLayout;
+        private CheckBox _chkChinese, _chkNumeric, _chkCache, _chkGlossaryLlm, _chkMText, _chkDim, _chkLeader, _chkWidth, _chkLayer;
         private TextBox _txtPrompt, _txtLayer;
+        private readonly ToolTip _layoutTip = new ToolTip();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _layoutTip.Dispose();
+            base.Dispose(disposing);
+        }
 
         public AdvancedSettingsForm(AppSettings s)
         {
             _s = s;
             Text = "高级设置";
-            Width = 700; Height = 650;
+            Width = 900; Height = 760;
+            MinimumSize = new Size(820, 620);
             StartPosition = FormStartPosition.CenterParent;
             Font = new Font("Microsoft YaHei UI", 9.5f);
-            MinimizeBox = false; MaximizeBox = false;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            AutoScaleMode = AutoScaleMode.Font;
+            MinimizeBox = false; MaximizeBox = true;
+            FormBorderStyle = FormBorderStyle.Sizable;
 
-            var p = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12) };
-            int y = 10;
+            var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(12) };
+            var grid = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 2, Padding = new Padding(2), GrowStyle = TableLayoutPanelGrowStyle.AddRows };
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 380));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            scroll.Controls.Add(grid);
+            scroll.Resize += (s2, e2) => grid.Width = Math.Max(520, scroll.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - 6);
 
-            Label L(string t, int yy) { var l = new Label { Text = t, Location = new Point(14, yy + 4), AutoSize = true }; p.Controls.Add(l); return l; }
-            NumericUpDown N(decimal v, decimal min, decimal max, int yy) { var n = new NumericUpDown { Location = new Point(320, yy), Width = 90, Minimum = min, Maximum = max, Value = Math.Max(min, Math.Min(max, v)) }; p.Controls.Add(n); return n; }
-            CheckBox C(string t, bool v, int yy) { var c = new CheckBox { Text = t, Location = new Point(320, yy), AutoSize = true, Checked = v }; p.Controls.Add(c); return c; }
+            void Section(string title)
+            {
+                var label = new Label { Text = title, Dock = DockStyle.Fill, Height = 30, Font = new Font(Font, FontStyle.Bold), TextAlign = ContentAlignment.MiddleLeft };
+                int row = grid.RowCount++;
+                grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+                grid.Controls.Add(label, 0, row);
+                grid.SetColumnSpan(label, 2);
+            }
+            void Add(string title, Control value, int height = 36)
+            {
+                int row = grid.RowCount++;
+                grid.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+                var label = new Label { Text = title, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(3, 2, 10, 2) };
+                value.Dock = DockStyle.Fill;
+                value.Margin = new Padding(3, 3, 6, 3);
+                grid.Controls.Add(label, 0, row);
+                grid.Controls.Add(value, 1, row);
+            }
+            NumericUpDown N(decimal v, decimal min, decimal max) { return new NumericUpDown { Minimum = min, Maximum = max, Value = Math.Max(min, Math.Min(max, v)), Width = 120, Anchor = AnchorStyles.Left }; }
+            CheckBox C(string t, bool v) { return new CheckBox { Text = t, Checked = v, AutoSize = true, Anchor = AnchorStyles.Left }; }
 
-            L("批量条数（每次请求最多几条）", y); _numBatch = N(s.BatchSize, 1, 200, y); y += 34;
-            L("批量最大字符数", y); _numChars = N(s.BatchMaxChars, 200, 100000, y); y += 34;
-            L("并发请求数", y); _numConc = N(s.Concurrency, 1, 16, y); y += 34;
-            L("失败重试次数", y); _numRetry = N(s.MaxRetries, 0, 10, y); y += 34;
-            L("短文本阈值（≤此长度的单行参与批量）", y); _numShort = N(s.ShortTextLength, 10, 500, y); y += 34;
+            Section("批量处理");
+            Add("每次请求最多条数", _numBatch = N(s.BatchSize, 1, 200));
+            Add("每批最大字符数", _numChars = N(s.BatchMaxChars, 200, 100000));
+            Add("并发请求数", _numConc = N(s.Concurrency, 1, 16));
+            Add("失败重试次数", _numRetry = N(s.MaxRetries, 0, 10));
+            Add("短文本阈值（单行）", _numShort = N(s.ShortTextLength, 10, 500));
 
-            L("过滤与范围", y); _chkChinese = C("跳过已含中文的文字", s.SkipChinese, y); y += 28;
-            L("", y); _chkNumeric = C("跳过纯数字/符号", s.SkipNumeric, y); y += 28;
-            L("", y); _chkMText = C("翻译多行文字 MTEXT", s.TranslateMText, y); y += 28;
-            L("", y); _chkDim = C("翻译标注覆盖文字（生成方式）", s.TranslateDimensionText, y); y += 28;
-            L("", y); _chkLeader = C("翻译多重引线文字", s.TranslateLeaderText, y); y += 28;
+            Section("过滤与翻译范围");
+            Add("过滤中文", _chkChinese = C("跳过已含中文的文字", s.SkipChinese));
+            Add("过滤数字", _chkNumeric = C("跳过纯数字或符号", s.SkipNumeric));
+            Add("多行文字", _chkMText = C("翻译多行文字（MTEXT）", s.TranslateMText));
+            Add("标注文字", _chkDim = C("翻译标注覆盖文字", s.TranslateDimensionText));
+            Add("多重引线", _chkLeader = C("翻译多重引线文字", s.TranslateLeaderText));
 
-            L("缓存与术语", y); _chkCache = C("启用译文缓存（相同原文不重复请求）", s.UseCache, y); y += 28;
-            L("", y); _chkGlossaryLlm = C("把术语表随请求发给大模型", s.SendGlossaryToLlm, y); y += 28;
+            Section("缓存与术语");
+            Add("译文缓存", _chkCache = C("启用缓存，重复原文复用译文", s.UseCache));
+            Add("术语表", _chkGlossaryLlm = C("将术语表随请求发送给大模型", s.SendGlossaryToLlm));
 
-            L("回填方式", y); _chkKeep = C("保留原文（在同一文字对象中追加译文，不替换原文）", s.KeepOriginal, y); y += 28;
-            L("", y); _chkWidth = C("单行文字译文较长时缩小宽度因子", s.ApplyWidthAdjustEnabled, y); y += 28;
-            L("", y); _chkLayer = C("回填后移动到图层：", !string.IsNullOrEmpty(s.TranslatedLayerName), y);
-            _txtLayer = new TextBox { Location = new Point(490, y), Width = 160, Text = s.TranslatedLayerName ?? "" };
-            p.Controls.Add(_txtLayer); y += 30;
-            L("天正叠加译文偏移（字高倍数）", y); _numOverlayFactor = N((decimal)s.TianzhengOverlayOffsetFactor, 0.5M, 10M, y); y += 34;
+            Section("普通 CAD 文字排版");
+            Add("宽度调整", _chkWidth = C("译文较长时缩小单行文字宽度因子", s.ApplyWidthAdjustEnabled));
+            _cmbKeepLayout = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
+            _cmbKeepLayout.Items.AddRange(new object[] { "同行并列", "换行", "斜杠分隔" });
+            _cmbKeepLayout.SelectedIndex = s.KeptTranslationLayoutName == "同行并列" ? 0 : s.KeptTranslationLayoutName == "换行" ? 1 : 2;
+            _cmbKeepLayout.Enabled = true;
+            Add("原文与译文显示方式", _cmbKeepLayout);
+            var layerPanel = new Panel { Dock = DockStyle.Fill };
+            _chkLayer = new CheckBox { Text = "移动到图层", Checked = !string.IsNullOrEmpty(s.TranslatedLayerName), AutoSize = true, Dock = DockStyle.Left };
+            _txtLayer = new TextBox { Text = s.TranslatedLayerName ?? "", Dock = DockStyle.Fill, Enabled = _chkLayer.Checked };
+            layerPanel.Controls.Add(_txtLayer); layerPanel.Controls.Add(_chkLayer);
+            _chkLayer.CheckedChanged += (s2, e2) => _txtLayer.Enabled = _chkLayer.Checked;
+            Add("目标图层", layerPanel);
+            _layoutTip.SetToolTip(_cmbKeepLayout, "保留原文时生效：同行并列沿文字方向接排；换行时单行文字会在下方新增译文；斜杠显示为“ / ”。");
 
-            L("大模型系统提示词（支持 $source $target $content）", y); y += 24;
-            _txtPrompt = new TextBox { Location = new Point(14, y), Size = new Size(640, 100), Multiline = true, ScrollBars = ScrollBars.Vertical, Text = s.PromptTemplate ?? "" };
-            p.Controls.Add(_txtPrompt); y += 108;
+            Section("天正译文位置（仅保留原文时）");
+            Add("新增译文下移（字高倍数）", _numOverlayFactor = N((decimal)s.TianzhengOverlayOffsetFactor, 0.5M, 10M));
+            _numOverlayFactor.Enabled = s.KeepOriginal;
 
-            var bottom = new Panel { Dock = DockStyle.Bottom, Height = 46 };
-            var ok = new Button { Text = "保存", Width = 90, Height = 30, Left = 500, Top = 8, DialogResult = DialogResult.OK };
-            var cancel = new Button { Text = "取消", Width = 90, Height = 30, Left = 600, Top = 8, DialogResult = DialogResult.Cancel };
+            Section("大模型");
+            _txtPrompt = new TextBox { Multiline = true, ScrollBars = ScrollBars.Vertical, Text = s.PromptTemplate ?? "", Dock = DockStyle.Fill };
+            Add("系统提示词（$source / $target / $content）", _txtPrompt, 130);
+
+            var bottom = new Panel { Dock = DockStyle.Bottom, Height = 48 };
+            var ok = new Button { Text = "保存", Width = 90, Height = 30, Anchor = AnchorStyles.Right | AnchorStyles.Top, DialogResult = DialogResult.OK };
+            var cancel = new Button { Text = "取消", Width = 90, Height = 30, Anchor = AnchorStyles.Right | AnchorStyles.Top, DialogResult = DialogResult.Cancel };
+            bottom.Resize += (s2, e2) => { ok.Left = bottom.ClientSize.Width - 196; ok.Top = 8; cancel.Left = bottom.ClientSize.Width - 98; cancel.Top = 8; };
+            ok.Left = bottom.ClientSize.Width - 196; ok.Top = 8; cancel.Left = bottom.ClientSize.Width - 98; cancel.Top = 8;
             bottom.Controls.AddRange(new Control[] { ok, cancel });
-            Controls.Add(p);
+            Controls.Add(scroll);
             Controls.Add(bottom);
             AcceptButton = ok; CancelButton = cancel;
 
@@ -592,7 +705,8 @@ namespace CadTranslate.Acad.UI
                 s.TranslateDimensionText = _chkDim.Checked; s.TranslateLeaderText = _chkLeader.Checked;
                 s.UseCache = _chkCache.Checked; s.SendGlossaryToLlm = _chkGlossaryLlm.Checked;
                 s.ApplyWidthAdjustEnabled = _chkWidth.Checked;
-                s.KeepOriginal = _chkKeep.Checked;
+                s.KeepOriginalLayout = _cmbKeepLayout.SelectedIndex == 0 ? "inline" : _cmbKeepLayout.SelectedIndex == 1 ? "newline" : "slash";
+                s.KeepOriginalSeparator = s.KeptTranslationSeparator;
                 s.TranslatedLayerName = _chkLayer.Checked ? _txtLayer.Text.Trim() : "";
                 s.TianzhengOverlayOffsetFactor = (double)_numOverlayFactor.Value;
                 s.PromptTemplate = _txtPrompt.Text;

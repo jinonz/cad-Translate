@@ -1,17 +1,20 @@
 param(
     [Parameter(Mandatory = $true)][string]$MSBuild,
-    [string]$Configuration = 'Release'
+    [string]$Configuration = 'Release',
+    [string]$AcadDir = 'C:\Program Files\Autodesk\AutoCAD 2023'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $csc = Join-Path (Split-Path $MSBuild -Parent) 'Roslyn\csc.exe'
 $out = Join-Path $PSScriptRoot 'bin'
 New-Item -ItemType Directory -Force -Path $out | Out-Null
-& $MSBuild (Join-Path $root 'CadTranslate.Core\CadTranslate.Core.csproj') /nologo /verbosity:minimal "/p:Configuration=$Configuration"
-if ($LASTEXITCODE -ne 0) { throw 'Core build failed' }
+& $MSBuild (Join-Path $root 'CadTranslate.Acad\CadTranslate.Acad.csproj') /nologo /verbosity:minimal "/p:Configuration=$Configuration" "/p:AcadDir=$AcadDir"
+if ($LASTEXITCODE -ne 0) { throw 'Plugin build failed' }
 $core = Join-Path $root "CadTranslate.Core\bin\$Configuration\CadTranslate.Core.dll"
+Copy-Item $core $out -Force
 $acad = Join-Path $root "CadTranslate.Acad\bin\$Configuration\CadTranslate.dll"
-$acadDir = 'D:\Program Files\Autodesk\AutoCAD 2023'
+$acadDir = $AcadDir
+if (-not (Test-Path (Join-Path $acadDir 'acmgd.dll'))) { throw "AutoCAD managed assemblies not found in $acadDir" }
 function Compile-And-Run([string]$Name, [string[]]$Sources, [string[]]$References = @()) {
     $exe = Join-Path $out "$Name.exe"
     & $csc /nologo /target:exe "/out:$exe" "/reference:$core" /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Runtime.Serialization.dll /reference:System.Net.Http.dll $References $Sources

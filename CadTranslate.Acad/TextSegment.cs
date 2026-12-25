@@ -16,7 +16,7 @@ namespace CadTranslate.Acad
         public string Core;          // 译文核心文本
         public bool FromCache;
         public string Kind;
-        public string TargetKind;    // text / mtext / attr / dim / tzmanaged / tzproxyoverlay
+        public string TargetKind;    // text / mtext / attr / dim / mleader / tianzheng
         public IntPtr EntityHandlePtr; // 图元句柄，回填时用于重开对象
         public string Handle;
         public bool IsMText;
@@ -27,9 +27,10 @@ namespace CadTranslate.Acad
         public bool InBlock;            // 是否位于块定义内
         public string OwnerBlockName;
         public bool IsTianzheng;
-        public string TianzhengMode;    // overlay / explode / managed / native
+        public string TianzhengDxfName;
         public double InsertX, InsertY, InsertZ; // WCS 位置（天正叠加模式用）
         public double Height;
+        public double WidthFactor = 1.0;
         public double Rotation;
         public string Layer;
         public int Color; // ACI 0=ByBlock 256=ByLayer

@@ -36,7 +36,6 @@ namespace CadTranslate.Acad
         public bool IncludeDimensionText = true;
         public bool IncludeLeaderText = true;
         public bool IncludeTianzheng = true;
-        public string TianzhengMode = "unexplode"; // explode / overlay / managed
         public string OverlayLayer = "0";
         public bool OverlayOffsetEnabled = true;
         public double OverlayOffsetFactor = 1.35;
@@ -222,9 +221,9 @@ namespace CadTranslate.Acad
         private TextKind Classify(Entity ent)
         {
             if (ent is AttributeDefinition) return TextKind.None;
+            if (ent is AttributeReference) return TextKind.Attribute;
             if (ent is DBText) return TextKind.Text;
             if (ent is MText) return TextKind.MText;
-            if (ent is AttributeReference) return TextKind.Attribute;
             if (ent is Dimension) return TextKind.Dimension;
             if (ent is MLeader) return TextKind.MLeader;
             if (ent is Leader) return TextKind.Leader;
@@ -252,6 +251,12 @@ namespace CadTranslate.Acad
                 }
                 catch { }
             }
+            try
+            {
+                var dxf = ent.GetRXClass().DxfName;
+                if (!string.IsNullOrEmpty(dxf)) return dxf;
+            }
+            catch { }
             try
             {
                 var cn = ent.GetType().Name;
@@ -310,7 +315,7 @@ namespace CadTranslate.Acad
         // ---------- MTEXT ----------
         private void ScanMText(MText m, Transaction tr, bool inBlock, string blockName)
         {
-            var raw = m.Text ?? "";
+            var raw = m.Contents ?? "";
             var parsed = MTextSplitter.Parse(raw);
             if (parsed.Segments.Count == 0) return;
             // 需要至少一个可翻译段
@@ -471,23 +476,22 @@ namespace CadTranslate.Acad
             if (string.IsNullOrEmpty(text))
             {
                 _r.TianzhengUnreadable++;
-                if (_r.Warnings.Count < 100) _r.Warnings.Add("无法读取天正文字（" + dxf + "，句柄 " + ent.Handle + "）。可将天正处理方式改为“炸开后翻译”或先运行天正“图形导出”。");
+                if (_r.Warnings.Count < 100) _r.Warnings.Add("无法读取天正文字（" + dxf + "，句柄 " + ent.Handle + "），已跳过并保留原对象。请在已加载对应天正组件的环境中重试。");
                 return;
             }
             if (SkipByFilter(text, out _)) return;
-            var mode = _opt.TianzhengMode ?? "explode";
             var seg = BaseSegment(kind == TextKind.TianzhengMText ? TextKind.TianzhengMText : TextKind.TianzhengText, ent, inBlock, blockName);
             seg.IsTianzheng = true;
-            seg.TianzhengMode = mode;
+            seg.TianzhengDxfName = dxf;
+            // 仅标记对象类型；回填方式统一由 KeepOriginal 决定，不再维护独立天正模式。
+            seg.TargetKind = "tianzheng";
             seg.Source = text.Replace("\r\n", "\n").Replace('\r', '\n');
-            if (mode == "overlay") seg.TargetKind = "tzoverlay";
-            else if (mode == "managed") seg.TargetKind = "tzmanaged";
-            else seg.TargetKind = "tzexplode_pending";
             // 读取插入点等信息（托管包装）
             try
             {
                 dynamic dw = ent.AcadObject;
                 try { seg.Height = Convert.ToDouble(dw.Height); } catch { }
+                try { seg.WidthFactor = Convert.ToDouble(dw.WidthFactor); } catch { }
                 try { seg.Rotation = Convert.ToDouble(dw.Rotation); } catch { }
                 try
                 {
@@ -521,7 +525,7 @@ namespace CadTranslate.Acad
                 var mt = ent as MText;
                 if (mt != null) { seg.Height = mt.TextHeight; seg.InsertX = mt.Location.X; seg.InsertY = mt.Location.Y; seg.InsertZ = mt.Location.Z; seg.Rotation = mt.Rotation; }
                 var dt = ent as DBText;
-                if (dt != null) { seg.Height = dt.Height; seg.InsertX = dt.Position.X; seg.InsertY = dt.Position.Y; seg.InsertZ = dt.Position.Z; seg.Rotation = dt.Rotation; }
+                if (dt != null) { seg.Height = dt.Height; seg.WidthFactor = dt.WidthFactor; seg.InsertX = dt.Position.X; seg.InsertY = dt.Position.Y; seg.InsertZ = dt.Position.Z; seg.Rotation = dt.Rotation; }
             }
             catch { }
             return seg;

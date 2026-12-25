@@ -70,7 +70,7 @@ namespace CadTranslate.Acad.UI
         }
 
         private readonly ListView _lvServices;
-        private readonly ComboBox _cmbTarget, _cmbSource, _cmbScope, _cmbTZ;
+        private readonly ComboBox _cmbTarget, _cmbSource, _cmbScope;
         private readonly Label _lblServiceInfo, _lblStatus, _lblCount, _lblProgress;
         private readonly Button _btnAdd, _btnEdit, _btnDel, _btnUp, _btnDown, _btnSetActive, _btnGlossary, _btnSettings;
         private readonly Button _btnSaveSel, _btnSaveAll, _btnCancel;
@@ -95,8 +95,8 @@ namespace CadTranslate.Acad.UI
         public TranslateForm()
         {
             Text = "CAD 图纸翻译";
-            Width = 960; Height = 760;
-            MinimumSize = new Size(820, 620);
+            Width = 1080; Height = 800;
+            MinimumSize = new Size(1040, 720);
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Microsoft YaHei UI", 9.5f);
             KeyPreview = true;
@@ -109,6 +109,7 @@ namespace CadTranslate.Acad.UI
 
             // ============ 可自适应布局：TableLayoutPanel + FlowLayoutPanel ============
             // 行：服务 / 语言与范围 / 操作按钮 / 日志 ；底部固定进度条
+            AutoScaleMode = AutoScaleMode.Font;
             var root = new TableLayoutPanel
             {
                 Dock = DockStyle.Fill,
@@ -117,16 +118,16 @@ namespace CadTranslate.Acad.UI
                 Padding = new Padding(10, 8, 10, 4),
             };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 232));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 36));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 31));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 33));
 
             // ---- ① 翻译服务 ----
-            var svcBox = new GroupBox { Text = "  ① 翻译服务（可像 STranslate 一样添加多个 API：大模型 / 机器翻译 / 免费接口 / 自定义模板）", Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6) };
+            var svcBox = new GroupBox { Text = "  ① 翻译服务", Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6) };
             var svcLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
             svcLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            svcLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 168));
+            svcLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 210));
             svcLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             svcLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
 
@@ -136,9 +137,9 @@ namespace CadTranslate.Acad.UI
                 HideSelection = false, GridLines = false, AllowColumnReorder = false
             };
             _lvServices.Columns.Add("", 26);
-            _lvServices.Columns.Add("服务名称", 160);
-            _lvServices.Columns.Add("类型", 190);
-            _lvServices.Columns.Add("模型 / 说明", 160);
+            _lvServices.Columns.Add("服务名称", 190);
+            _lvServices.Columns.Add("类型", 210);
+            _lvServices.Columns.Add("模型 / 说明", 200);
             _lvServices.SelectedIndexChanged += (s2, e2) => UpdateServiceInfo();
             _lvServices.DoubleClick += (s2, e2) => EditService();
             svcLayout.Controls.Add(_lvServices, 0, 0);
@@ -146,9 +147,10 @@ namespace CadTranslate.Acad.UI
             var svcBtns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 4 };
             svcBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             svcBtns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            svcBtns.Padding = new Padding(4, 0, 0, 0);
             for (int i = 0; i < 4; i++) svcBtns.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
             _btnAdd = MakeBtn("＋ 添加"); _btnEdit = MakeBtn("编辑");
-            _btnDel = MakeBtn("删除"); _btnSetActive = MakeBtn("设为当前");
+            _btnDel = MakeBtn("删除"); _btnSetActive = MakeBtn("设为当前", 96);
             _btnUp = MakeBtn("↑ 上移"); _btnDown = MakeBtn("↓ 下移");
             _btnGlossary = MakeBtn("术语表…");
             svcBtns.Controls.Add(_btnAdd, 0, 0); svcBtns.Controls.Add(_btnEdit, 1, 0);
@@ -166,11 +168,12 @@ namespace CadTranslate.Acad.UI
 
             // ---- ② 语言与范围（FlowLayoutPanel 自动换行，窗口变宽不会挤压文字） ----
             var optBox = new GroupBox { Text = "  ② 语言与范围", Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6) };
-            var optFlow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(0, 2, 0, 0) };
+            var optFlow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(0, 2, 0, 0) };
             optFlow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            optFlow.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
+            optFlow.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
             optFlow.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-            optFlow.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-            optFlow.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+            optFlow.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
             optFlow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             var line1 = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = false, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 2, 0, 2) };
             line1.Controls.Add(NewLabel("源语言"));
@@ -186,36 +189,42 @@ namespace CadTranslate.Acad.UI
             _cmbScope.Items.AddRange(new object[] { "选中的对象（手动选择）", "整个图纸（模型空间+属性+块）", "整个图纸（含布局）" });
             line1.Controls.Add(_cmbScope);
 
-            var line2 = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = false, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 2, 0, 2) };
-            line2.Controls.Add(NewLabel("天正文字"));
-            _cmbTZ = new ComboBox { Width = 230, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(2, 0, 16, 0) };
-            _cmbTZ.Items.AddRange(new object[] { "炸开后翻译（丢失天正属性）", "保留原对象并叠加译文", "尝试直接修改天正文字" });
-            line2.Controls.Add(_cmbTZ);
+            var writebackRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 2, 0, 2) };
+            writebackRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            writebackRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            writebackRow.Height = 34;
+            writebackRow.Controls.Add(NewLabel("翻译选项"), 0, 0);
+            _cmbKeepMode = new ComboBox { Name = "TranslationMode", Width = 420, Height = 30, Anchor = AnchorStyles.Left, DropDownStyle = ComboBoxStyle.DropDownList, IntegralHeight = false, DropDownHeight = 52, MaxDropDownItems = 2, Margin = new Padding(2, 0, 8, 0) };
+            _cmbKeepMode.Items.AddRange(new object[] { "替换原文（直接翻译）", "保留原文 + 按高级设置排版" });
+            writebackRow.Controls.Add(_cmbKeepMode, 1, 0);
+            var writebackHint = new Label
+            {
+                Text = "保留时按高级设置选择同行并列、换行或斜杠分隔；天正保留原对象、不炸开，译文按所选方式放置。",
+                Dock = DockStyle.Fill, AutoEllipsis = true, ForeColor = Color.DimGray, TextAlign = ContentAlignment.MiddleLeft,
+                Margin = new Padding(0, 0, 0, 2)
+            };
+            var blockRow = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = false, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 2, 0, 2) };
             _chkSub = new CheckBox { Text = "翻译块定义内文字与块参照属性", AutoSize = true, Margin = new Padding(0, 4, 0, 0) };
-            line2.Controls.Add(_chkSub);
-
-            var line3 = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = false, FlowDirection = FlowDirection.LeftToRight, WrapContents = false, Margin = new Padding(0, 2, 0, 2) };
-            line3.Controls.Add(NewLabel("回填方式"));
-            _cmbKeepMode = new ComboBox { Width = 260, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(2, 0, 8, 0) };
-            _cmbKeepMode.Items.AddRange(new object[] { "替换原文（直接翻译）", "保留原文 + 追加译文" });
-            line3.Controls.Add(_cmbKeepMode);
-            line3.Controls.Add(new Label { Text = "选中对象翻译后如何写回图纸", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(2, 6, 0, 0) });
+            blockRow.Controls.Add(_chkSub);
 
             _lblCount = new Label { Dock = DockStyle.Fill, AutoSize = false, ForeColor = Color.DimGray, TextAlign = ContentAlignment.MiddleLeft, Text = "" };
 
             optFlow.Controls.Add(line1, 0, 0);
-            optFlow.Controls.Add(line2, 0, 1);
-            optFlow.Controls.Add(line3, 0, 2);
-            optFlow.Controls.Add(_lblCount, 0, 3);
+            optFlow.Controls.Add(writebackRow, 0, 1);
+            optFlow.Controls.Add(writebackHint, 0, 2);
+            optFlow.Controls.Add(blockRow, 0, 3);
+            optFlow.Controls.Add(_lblCount, 0, 4);
             optBox.Controls.Add(optFlow);
             root.Controls.Add(optBox, 0, 1);
 
             // ---- 操作按钮 ----
             var ops = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Padding = new Padding(0, 6, 0, 6) };
-            _btnSaveSel = MakeBigBtn("翻译选中对象", 132);
-            _btnSaveAll = MakeBigBtn("翻译整个图纸", 132);
-            _btnCancel = MakeBigBtn("取消", 76); _btnCancel.Enabled = false;
-            _btnSettings = MakeBtn("高级设置…", 96);
+            _btnSaveSel = MakeBigBtn("翻译选中对象", 156);
+            _btnSaveAll = MakeBigBtn("翻译整个图纸", 156);
+            _btnCancel = MakeBigBtn("取消", 88); _btnCancel.Enabled = false;
+            _btnSettings = MakeBtn("高级设置…", 170);
+            _btnSettings.Dock = DockStyle.None;
+            _btnSettings.Size = new Size(170, 38);
             _lblProgress = new Label { AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(12, 12, 0, 0), Text = "" };
             ops.Controls.Add(_btnSaveSel);
             ops.Controls.Add(_btnSaveAll);
@@ -292,6 +301,7 @@ namespace CadTranslate.Acad.UI
                 Text = text,
                 Dock = DockStyle.Fill,
                 AutoSize = false,
+                Height = 32,
                 FlatStyle = FlatStyle.System,
                 Margin = new Padding(2),
                 AutoEllipsis = true,
@@ -321,8 +331,6 @@ namespace CadTranslate.Acad.UI
             SelectCombo(_cmbTarget, _settings.TargetLanguage);
             _chkSub.Checked = _settings.TranslateBlockDefinitions || _settings.TranslateAttributes;
             if (_cmbKeepMode != null) _cmbKeepMode.SelectedIndex = _settings.KeepOriginal ? 1 : 0;
-            int tz = _settings.TianzhengMode == "overlay" ? 1 : (_settings.TianzhengMode == "managed" ? 2 : 0);
-            _cmbTZ.SelectedIndex = tz;
             _cmbScope.SelectedIndex = 0;
         }
 
@@ -348,7 +356,7 @@ namespace CadTranslate.Acad.UI
             _settings.TranslateBlockDefinitions = sub;
             _settings.TranslateAttributes = sub;
             if (_cmbKeepMode != null) _settings.KeepOriginal = _cmbKeepMode.SelectedIndex == 1;
-            _settings.TianzhengMode = _cmbTZ.SelectedIndex == 1 ? "overlay" : (_cmbTZ.SelectedIndex == 2 ? "managed" : "explode");
+            _settings.TianzhengMode = _settings.EffectiveTianzhengMode;
         }
 
         private void SaveSettings()
@@ -595,7 +603,6 @@ namespace CadTranslate.Acad.UI
             int changed = 0;
             try
             {
-                var sep = ""; // 保留原文时原文和译文直接拼接，不自动插入空格/换行。
                 var src = (source ?? "").Trim();
                 using (var docLock = doc.LockDocument())
                 using (var tr = doc.Database.TransactionManager.StartTransaction())
@@ -607,9 +614,9 @@ namespace CadTranslate.Acad.UI
 
                         string cur = null;
                         var dt = ent as DBText;
-                        if (dt != null) cur = dt.TextString;
                         var ar = ent as AttributeReference;
                         if (ar != null) cur = ar.TextString;
+                        else if (dt != null) cur = dt.TextString;
                         var mt = ent as MText;
                         if (mt != null) cur = mt.Text;
                         var dm = ent as Dimension;
@@ -620,33 +627,39 @@ namespace CadTranslate.Acad.UI
                         // 只在文字与所选原文一致时替换，避免把不同的文字都改成同一句
                         if (src.Length > 0 && !string.Equals(cur.Trim(), src, StringComparison.Ordinal)) continue;
 
-                        if (dt != null)
-                        {
-                            dt.TextString = keepOriginal ? (cur ?? "").TrimEnd() + sep + translation : translation;
-                            changed++; continue;
-                        }
                         if (ar != null)
                         {
-                            ar.TextString = keepOriginal ? (cur ?? "").TrimEnd() + sep + translation : translation;
+                            if (keepOriginal) CadTranslate.Acad.TranslationExecutor.ApplyKeptAttribute(ar, cur, translation, _settings);
+                            else ar.TextString = translation;
+                            changed++; continue;
+                        }
+                        if (dt != null)
+                        {
+                            if (keepOriginal) CadTranslate.Acad.TranslationExecutor.ApplyKeptDbText(dt, cur, translation, tr, _settings);
+                            else dt.TextString = translation;
                             changed++; continue;
                         }
                         if (mt != null)
                         {
-                            mt.Contents = (keepOriginal ? mt.Contents : "") + EscapeMText(translation);
+                            mt.Contents = keepOriginal
+                                ? CadTranslate.Acad.TranslationExecutor.AppendKeptMTextContents(mt.Contents, translation, _settings)
+                                : EscapeMText(translation);
                             changed++; continue;
                         }
                         if (ml != null)
                         {
                             using (var leaderText = ml.MText)
                             {
-                                leaderText.Contents = (keepOriginal ? leaderText.Contents : "") + EscapeMText(translation);
+                                leaderText.Contents = keepOriginal
+                                    ? CadTranslate.Acad.TranslationExecutor.AppendKeptMTextContents(leaderText.Contents, translation, _settings)
+                                    : EscapeMText(translation);
                                 ml.MText = leaderText;
                             }
                             changed++; continue;
                         }
                         if (dm != null)
                         {
-                            dm.DimensionText = keepOriginal ? (cur ?? "").TrimEnd() + sep + translation : translation;
+                            dm.DimensionText = keepOriginal ? CadTranslate.Acad.TranslationExecutor.FormatKeptDimensionOverride(_settings, cur, translation) : translation;
                             changed++;
                         }
                     }
@@ -680,6 +693,8 @@ namespace CadTranslate.Acad.UI
 
         private void OpenAdvancedSettings()
         {
+            // 先同步主窗口的唯一翻译选项，高级设置不得带入或覆盖旧选择。
+            ApplySettings();
             using (var f = new AdvancedSettingsForm(_settings))
             {
                 if (f.ShowDialog(this) == DialogResult.OK) { SaveSettings(); Log("高级设置已保存"); }

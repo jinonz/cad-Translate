@@ -56,8 +56,20 @@ static class Program
             form.Show();
             var grid = Field<DataGridView>(form, "_grid");
             var picker = Field<ComboBox>(form, "_cmbSourcePick");
+            var keep = Field<CheckBox>(form, "_chkKeepOriginal");
+            var sourceText = Field<TextBox>(form, "_txtSource");
+            Application.DoEvents();
+            Check("multimodel-original-choice-visible", keep.Visible && keep.Height <= 40 && keep.Width >= TextRenderer.MeasureText(keep.Text, keep.Font).Width);
+            Check("multimodel-current-layout-label", keep.Text.Contains(settings.KeptTranslationLayoutName));
+            Check("multimodel-source-text-visible", sourceText.Visible && sourceText.Height >= 50 && picker.Height >= 24);
             Check("custom-target-language", form.TargetLanguage == "es");
             Check("source-readonly", Field<TextBox>(form, "_txtSource").ReadOnly);
+            // 明确构造待完成行，避免本地接口瞬间完成使测试依赖机器速度。
+            grid.CurrentCell = grid.Rows[0].Cells[1];
+            grid.Rows[0].Selected = true;
+            grid.Rows[0].Cells[1].Value = "";
+            grid.Rows[0].Cells[2].Value = "翻译中…";
+            grid.Rows[0].Tag = null;
             Accept(form);
             Check("pending-cannot-be-applied", form.SelectedTranslation == null && form.Visible);
             picker.SelectedIndex = 1;
@@ -69,6 +81,11 @@ static class Program
             Check("switch-again-complete", WaitForResults(grid));
             grid.CurrentCell = grid.Rows[0].Cells[1];
             grid.Rows[0].Selected = true;
+            using (var bitmap = new System.Drawing.Bitmap(form.Width, form.Height))
+            {
+                form.DrawToBitmap(bitmap, new System.Drawing.Rectangle(System.Drawing.Point.Empty, form.Size));
+                bitmap.Save("multimodel-layout.png", System.Drawing.Imaging.ImageFormat.Png);
+            }
             Accept(form);
             Check("accepted-correct-source", form.SelectedSource == "FIRST" && form.SelectedTranslation == "译[FIRST]" && form.DialogResult == DialogResult.OK);
         }
