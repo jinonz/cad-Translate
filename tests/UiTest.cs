@@ -99,8 +99,22 @@ namespace CadTranslate.Acad
                         {
                             modelText.Text = "manually-entered-model";
                             var modelListUrl = (TextBox)typeof(CadTranslate.Acad.UI.ServiceEditForm).GetField("_txtModelListUrl", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form);
-                            modelListUrl.Text = "http://127.0.0.1:18080/custom/models";
+                            var fetchModels = typeof(CadTranslate.Acad.UI.ServiceEditForm).GetMethod("FetchModels", BindingFlags.NonPublic | BindingFlags.Instance);
+                            var modelStatus = (Label)typeof(CadTranslate.Acad.UI.ServiceEditForm).GetField("_lblStatus", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form);
+                            modelListUrl.Text = "";
+                            fetchModels.Invoke(form, null);
+                            if (!modelsButton.Enabled || !modelStatus.Text.Contains("无需获取") || !modelStatus.Text.Contains("请求体模板") || modelStatus.ForeColor != Color.DimGray)
+                                throw new Exception("Incomplete custom POST must explain the missing body without treating manual model input as a list error");
+                            var requestBody = (TextBox)typeof(CadTranslate.Acad.UI.ServiceEditForm).GetField("_txtBody", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form);
+                            requestBody.Text = "{\"text\":$contentJson,\"model\":\"$model\"}";
+                            fetchModels.Invoke(form, null);
+                            if (!modelStatus.Text.Contains("无需获取列表") || modelStatus.ForeColor != Color.DimGray)
+                                throw new Exception("Manual model input should not require a model-list URL");
                             var readForm = typeof(CadTranslate.Acad.UI.ServiceEditForm).GetMethod("ReadForm", BindingFlags.NonPublic | BindingFlags.Instance);
+                            var manual = (ServiceConfig)readForm.Invoke(form, null);
+                            if (manual.Model != "manually-entered-model" || !string.IsNullOrEmpty(manual.ModelListUrl))
+                                throw new Exception("Manual custom model input was not preserved without a list URL");
+                            modelListUrl.Text = "http://127.0.0.1:18080/custom/models";
                             var saved = (ServiceConfig)readForm.Invoke(form, null);
                             if (saved.Model != "manually-entered-model" || saved.ModelListUrl != modelListUrl.Text)
                                 throw new Exception("Custom model input was not saved");
@@ -119,6 +133,32 @@ namespace CadTranslate.Acad
                 {
                     Console.WriteLine("FAIL " + type + " :: " + ex.GetType().Name + " :: " + ex.Message + "\n" + ex.StackTrace);
                     failures.Add(type);
+                }
+            }
+            foreach (var type in new[] { ProviderTypes.CustomTemplate, ProviderTypes.OpenAiCompatible })
+            {
+                try
+                {
+                    var cfg = new ServiceConfig
+                    {
+                        Type = type, Name = "Manual model regression", Model = "mock-chat",
+                        BaseUrl = "http://127.0.0.1:18080", ModelListUrl = "",
+                        RequestBody = "{\"text\":$contentJson,\"model\":\"$model\"}"
+                    };
+                    using (var form = new CadTranslate.Acad.UI.ServiceEditForm(cfg, true))
+                    {
+                        form.Show();
+                        Application.DoEvents();
+                        ((Button)form.AcceptButton).PerformClick();
+                        if (form.DialogResult != DialogResult.OK || form.Result == null || form.Result.Model != "mock-chat" || !string.IsNullOrEmpty(form.Result.ModelListUrl))
+                            throw new Exception("Manual model could not be saved without fetching a list");
+                    }
+                    Console.WriteLine("OK manual-model-save-" + type);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine("FAIL manual-model-save-" + type + " :: " + ex);
+                    failures.Add("manual-model-save-" + type);
                 }
             }
             try

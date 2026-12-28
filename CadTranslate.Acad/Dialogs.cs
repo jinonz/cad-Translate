@@ -337,7 +337,7 @@ namespace CadTranslate.Acad.UI
                     _lblTypeHint.Text = "LibreTranslate 自建接口；Key 可留空。";
                     break;
                 case ProviderTypes.CustomTemplate:
-                    _lblTypeHint.Text = "自定义 HTTP 模板；填写请求体和响应字段路径。";
+                    _lblTypeHint.Text = "需自行配置请求模板；OpenAI 兼容接口请选“大模型 · OpenAI 兼容”。";
                     break;
                 case ProviderTypes.GoogleFree:
                     _lblTypeHint.Text = "Google 免费接口；无需 Key，可能偶尔限流。";
@@ -388,7 +388,14 @@ namespace CadTranslate.Acad.UI
                 var cfg = ReadForm();
                 if (cfg.Type == ProviderTypes.CustomTemplate && string.IsNullOrWhiteSpace(cfg.ModelListUrl))
                 {
-                    _lblStatus.Text = "请填写模型列表 URL；也可以取消获取并手动输入模型名。";
+                    _btnModels.Enabled = true;
+                    _lblStatus.ForeColor = Color.DimGray;
+                    if (string.IsNullOrWhiteSpace(cfg.Model))
+                        _lblStatus.Text = "可手动填写模型名；自动获取需填模型列表 URL。";
+                    else if (cfg.HttpMethod == "POST" && string.IsNullOrWhiteSpace(cfg.RequestBody))
+                        _lblStatus.Text = "模型名已填写，无需获取；自定义 POST 还需请求体模板。";
+                    else
+                        _lblStatus.Text = "模型名已填写，无需获取列表；补齐其他必填项后保存。";
                     return;
                 }
                 if (cfg.Type != ProviderTypes.CustomTemplate && string.IsNullOrWhiteSpace(cfg.BaseUrl))

@@ -57,34 +57,68 @@ namespace CadTranslate.Acad
         [DllImport("kernel32.dll")]
         private static extern bool FreeLibrary(IntPtr hModule);
 
-        /// <summary>
-        /// 通过托管包装动态读取天正对象的文字。
-        /// 返回 null 表示不可用或失败。
-        /// </summary>
-        public static string TryManagedText(object entity, string managedClassName)
+        /// <summary>天正中带可见文字的图元类别；这里只标注文字和文字承载型的标注/引线。</summary>
+        public static bool IsTianzhengTextCarrier(string dxfName)
+        {
+            if (string.IsNullOrWhiteSpace(dxfName)) return false;
+            var name = dxfName.ToUpperInvariant();
+            if (name == "TCH_TEXT" || name == "TCH_MTEXT" || name == "TDBTEXT" || name == "TDBMTEXT" ||
+                name == "TCH_DIMENSION" || name == "TCH_DIMENSION2") return true;
+            return name.StartsWith("TCH_", StringComparison.Ordinal) &&
+                   (name.Contains("LEADER") || name.Contains("CALLOUT") || name.Contains("ANNOTATION"));
+        }
+
+        private static object ReadDispatchObject(object wrapped, string member)
         {
             try
             {
-                dynamic ent = (Entity)entity;
-                dynamic wrapped = ((Entity)entity).AcadObject;
+                return wrapped.GetType().InvokeMember(member,
+                    System.Reflection.BindingFlags.GetProperty | System.Reflection.BindingFlags.Public |
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.IgnoreCase,
+                    null, wrapped, null);
+            }
+            catch { return null; }
+        }
+
+        private static string ReadDispatchString(object wrapped, string member)
+        {
+            var value = ReadDispatchObject(wrapped, member);
+            if (value == null || value is Array || value is Entity) return null;
+            var text = Convert.ToString(value);
+            return string.IsNullOrWhiteSpace(text) ? null : text;
+        }
+
+        /// <summary>
+        /// 读取天正文字，以及天正自定义引线/标注对象的文字成员。
+        /// 找不到已知文字成员时返回 null；不从未知对象的其它属性猜测内容。
+        /// </summary>
+        public static string TryManagedText(object entity, string managedClassName)
+        {
+            if (!IsTianzhengTextCarrier(managedClassName)) return null;
+            try
+            {
+                var wrapped = ((Entity)entity).AcadObject;
                 if (wrapped == null) return null;
-                // 仅处理天正文字类；其他自定义对象（尺寸、符号等）不强行读取
-                bool isText = false;
-                if (managedClassName == "TCH_TEXT") isText = true;
-                else if (managedClassName == "TCH_MTEXT") isText = false;
-                else if (managedClassName == "TDBTEXT") isText = true;
-                else if (managedClassName == "TDBMTEXT") isText = false;
-                if (managedClassName != "TCH_TEXT" && managedClassName != "TCH_MTEXT" &&
-                    managedClassName != "TDBTEXT" && managedClassName != "TDBMTEXT") return null;
-                if (isText)
+                bool isMText = string.Equals(managedClassName, "TCH_MTEXT", StringComparison.OrdinalIgnoreCase) ||
+                               string.Equals(managedClassName, "TDBMTEXT", StringComparison.OrdinalIgnoreCase);
+                var members = isMText
+                    ? new[] { "Contents", "TextString", "Text", "DimensionText" }
+                    : new[] { "Text", "TextString", "DimensionText", "Contents", "AnnotationText", "LabelText" };
+                foreach (var member in members)
                 {
-                    try { return Convert.ToString(wrapped.Text); } catch { }
-                    try { return Convert.ToString(wrapped.TextString); } catch { }
+                    var text = ReadDispatchString(wrapped, member);
+                    if (!string.IsNullOrWhiteSpace(text)) return text;
                 }
-                else
+
+                // 一些 TCH_* 标注通过嵌套的 MText 容器暴露文字。
+                var nested = ReadDispatchObject(wrapped, "MText");
+                if (nested != null && !(nested is string) && !(nested is Array))
                 {
-                    try { return Convert.ToString(wrapped.Contents); } catch { }
-                    try { return Convert.ToString(wrapped.TextString); } catch { }
+                    foreach (var member in new[] { "Contents", "TextString", "Text" })
+                    {
+                        var nestedText = ReadDispatchString(nested, member);
+                        if (!string.IsNullOrWhiteSpace(nestedText)) return nestedText;
+                    }
                 }
             }
             catch { }

@@ -27,6 +27,8 @@ TestResults/
 *.bak
 **/accore_*.log
 **/accore_*.err
+__pycache__/
+*.py[cod]
 
 # Test binaries and local CAD drawings (retain only reviewed source fixtures)
 tests/**/*.dll

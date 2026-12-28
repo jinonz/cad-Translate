@@ -57,16 +57,14 @@ namespace CadTranslate.Acad
         // ---------------- 选 择 ----------------
         public static SelectionSet PromptSelection(Editor ed)
         {
-            var filter = new SelectionFilter(new[]
-            {
-                new TypedValue((int)DxfCode.Start, "TEXT,MTEXT,INSERT,ATTRIB,DIMENSION,MLEADER,LEADER,ACAD_PROXY_ENTITY")
-            });
+            // 不给 GetSelection 限定标准 DXF 类型：天正自定义引线/标注通常使用
+            // TCH_* 类名，不匹配 TEXT/LEADER/MLEADER 的过滤器，之前会直接报 0 个对象。
             var opts = new PromptSelectionOptions
             {
-                MessageForAdding = "\n选择要翻译的图纸对象（文字/多行文字/属性块/标注/引线）: ",
+                MessageForAdding = "\n选择要翻译的文字或标注（含天正自定义引线/标注）；图元将按支持类型筛选: ",
                 AllowDuplicates = false
             };
-            var psr = ed.GetSelection(opts, filter);
+            var psr = ed.GetSelection(opts);
             if (psr.Status != PromptStatus.OK) return null;
             return psr.Value;
         }
@@ -561,7 +559,9 @@ namespace CadTranslate.Acad
                 if (settings.EffectiveTianzhengMode == "overlay") return CreateOverlay(tr, seg, settings, result);
                 if (ApplyTianzhengManaged(tr, seg)) return true;
                 if (result.Warnings.Count < 100)
-                    result.Warnings.Add("无法原位替换天正文字（句柄 " + seg.Handle + "），已跳过并保留原对象；如需保留原文，请选择“保留原文 + 追加译文”。");
+                    result.Warnings.Add((TianzhengReader.IsTianzhengTextCarrier(seg.TianzhengDxfName)
+                        ? "无法原位写入天正文字承载对象（"
+                        : "无法原位替换天正文字（") + seg.TianzhengDxfName + "，句柄 " + seg.Handle + "），已跳过并保留原对象。");
                 return false;
             }
 

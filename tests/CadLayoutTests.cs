@@ -37,6 +37,11 @@ public class CadLayoutTests
             catch (Exception ex) { failures++; Results.Add("FAIL mtext-" + layout + ": " + ex); }
             try { TestTianzhengOverlay(layout); }
             catch (Exception ex) { failures++; Results.Add("FAIL tianzheng-overlay-" + layout + ": " + ex); }
+            if (layout == "inline")
+            {
+                try { TestTianzhengDxfClassification(); }
+                catch (Exception ex) { failures++; Results.Add("FAIL tianzheng-dxf-classification: " + ex); }
+            }
         }
         Results.Add("CAD layout failures=" + failures);
         string directory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
@@ -134,6 +139,17 @@ public class CadLayoutTests
             Check("dimension-" + layout, dimension.DimensionText == "SOURCE" + settings.KeptTranslationDimensionSeparator + "TARGET");
             tr.Commit();
         }
+    }
+
+    private static void TestTianzhengDxfClassification()
+    {
+        Check("dxf-TCH_TEXT", DrawingScanner.ClassifyTianzhengDxfName("TCH_TEXT") == TextKind.TianzhengText);
+        Check("dxf-TCH_MTEXT", DrawingScanner.ClassifyTianzhengDxfName("TCH_MTEXT") == TextKind.TianzhengMText);
+        Check("dxf-TDBTEXT", DrawingScanner.ClassifyTianzhengDxfName("TDBTEXT") == TextKind.TianzhengText);
+        Check("dxf-TCH_DIMENSION", DrawingScanner.ClassifyTianzhengDxfName("TCH_DIMENSION") == TextKind.TianzhengText);
+        Check("dxf-TCH_LEADER", DrawingScanner.ClassifyTianzhengDxfName("TCH_LEADER") == TextKind.TianzhengText);
+        Check("dxf-unknown-TCH-object", DrawingScanner.ClassifyTianzhengDxfName("TCH_UNKNOWN_SYMBOL") == TextKind.TianzhengOther);
+        Check("dxf-standard-leader-unchanged", DrawingScanner.ClassifyTianzhengDxfName("LEADER") == TextKind.None);
     }
 
     private static void TestTianzhengOverlay(string layout)

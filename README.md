@@ -25,7 +25,7 @@ MSBuild.exe CadTranslate.Acad/CadTranslate.Acad.csproj /p:Configuration=Release 
 
 ### 方式 A：应用包自动加载（推荐）
 
-从 [最新发布页](https://github.com/jinonz/cad-Translate/releases/latest) 下载 `CadTranslate-v1.0.3.zip`，将包内 `CadTranslate/` 文件夹中的四个文件复制到以下目录（没有该目录时新建），不要再嵌套一层子目录：
+从 [最新发布页](https://github.com/jinonz/cad-Translate/releases/latest) 下载 `CadTranslate-v1.0.4.zip`，将包内 `CadTranslate/` 文件夹中的四个文件复制到以下目录（没有该目录时新建），不要再嵌套一层子目录：
 
 `%APPDATA%\Autodesk\ApplicationPlugins\CadTranslate.bundle\`
 
@@ -119,7 +119,7 @@ OpenAI 兼容地址可填写根地址、以 `/v1` 结尾的地址或完整 `/cha
 
 ## 发布打包
 
-完成 Release 构建后，运行 `scripts/package-release.ps1 -Version 1.0.3`。脚本只从明确列出的四个输入文件生成 ZIP，不读取 `%APPDATA%\CadTranslate\` 下的配置、模型数据或缓存。安装包在 GitHub Releases 提供，源码仓库不再保留旧版 ZIP。
+完成 Release 构建后，运行 `scripts/package-release.ps1 -Version 1.0.4`。脚本只从明确列出的四个输入文件生成 ZIP，不读取 `%APPDATA%\CadTranslate\` 下的配置、模型数据或缓存。安装包在 GitHub Releases 提供，源码仓库不再保留旧版 ZIP。
 
 ## 测试
 

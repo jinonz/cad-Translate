@@ -206,9 +206,16 @@ namespace CadTranslate.Acad
                     }
                     return;
                 }
-                if (kind == TextKind.TianzhengText || kind == TextKind.TianzhengMText || kind == TextKind.TianzhengOther)
+                if (kind == TextKind.TianzhengText || kind == TextKind.TianzhengMText)
                 {
                     if (_opt.IncludeTianzheng) ScanTianzheng(ent, tr, inBlock, blockName, kind);
+                    return;
+                }
+                if (kind == TextKind.TianzhengOther && _opt.IncludeTianzheng)
+                {
+                    _r.TianzhengFound++;
+                    if (_r.Warnings.Count < 100)
+                        _r.Warnings.Add("检测到天正自定义对象（" + GetDxfName(ent) + "，句柄 " + ent.Handle + "），尚无安全文字读取方式；未读取、未修改。");
                 }
             }
             catch (Exception ex)
@@ -232,10 +239,18 @@ namespace CadTranslate.Acad
             if (TianzhengReader.IsTianzhengTextClass(cn) || ent is ProxyEntity)
             {
                 var dxf = GetDxfName(ent);
-                if (string.Equals(dxf, "TCH_TEXT", StringComparison.OrdinalIgnoreCase) || string.Equals(dxf, "TDBTEXT", StringComparison.OrdinalIgnoreCase)) return TextKind.TianzhengText;
-                if (string.Equals(dxf, "TCH_MTEXT", StringComparison.OrdinalIgnoreCase) || string.Equals(dxf, "TDBMTEXT", StringComparison.OrdinalIgnoreCase)) return TextKind.TianzhengMText;
-                if (dxf != null && dxf.StartsWith("TCH_", StringComparison.OrdinalIgnoreCase)) return TextKind.TianzhengOther;
+                var tianzhengKind = ClassifyTianzhengDxfName(dxf);
+                if (tianzhengKind != TextKind.None) return tianzhengKind;
             }
+            return TextKind.None;
+        }
+
+        public static TextKind ClassifyTianzhengDxfName(string dxf)
+        {
+            if (string.Equals(dxf, "TCH_MTEXT", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(dxf, "TDBMTEXT", StringComparison.OrdinalIgnoreCase)) return TextKind.TianzhengMText;
+            if (TianzhengReader.IsTianzhengTextCarrier(dxf)) return TextKind.TianzhengText;
+            if (dxf != null && dxf.StartsWith("TCH_", StringComparison.OrdinalIgnoreCase)) return TextKind.TianzhengOther;
             return TextKind.None;
         }
 
@@ -464,14 +479,21 @@ namespace CadTranslate.Acad
         // ---------- Tianzheng ----------
         private void ScanTianzheng(Entity ent, Transaction tr, bool inBlock, string blockName, TextKind kind)
         {
-            if (kind == TextKind.TianzhengOther) return;
             _r.TianzhengFound++;
             var dxf = GetDxfName(ent);
             string text = null;
             try { text = TianzhengReader.TryManagedText(ent, dxf); } catch { }
             if (string.IsNullOrEmpty(text))
             {
-                try { text = TianzhengReader.TryNativeText(ent.UnmanagedObject, dxf == "TCH_MTEXT" || dxf == "TDBMTEXT"); } catch { }
+                // C++ native text exports accept only the exact TDbText/TDbMText class;
+                // never pass a custom leader/dimension pointer to them.
+                if (string.Equals(dxf, "TCH_TEXT", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(dxf, "TDBTEXT", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(dxf, "TCH_MTEXT", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(dxf, "TDBMTEXT", StringComparison.OrdinalIgnoreCase))
+                {
+                    try { text = TianzhengReader.TryNativeText(ent.UnmanagedObject, dxf == "TCH_MTEXT" || dxf == "TDBMTEXT"); } catch { }
+                }
             }
             if (string.IsNullOrEmpty(text))
             {
