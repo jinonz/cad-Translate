@@ -25,7 +25,7 @@ MSBuild.exe CadTranslate.Acad/CadTranslate.Acad.csproj /p:Configuration=Release 
 
 ### 方式 A：应用包自动加载（推荐）
 
-从 [最新发布页](https://github.com/jinonz/cad-Translate/releases/latest) 下载 `CadTranslate-v1.0.31.zip`，将包内 `CadTranslate/` 文件夹中的四个文件复制到以下目录（没有该目录时新建），不要再嵌套一层子目录：
+从 [最新发布页](https://github.com/jinonz/cad-Translate/releases/latest) 下载 `CadTranslate-v1.0.32.zip`，将包内 `CadTranslate/` 文件夹中的四个文件复制到以下目录（没有该目录时新建），不要再嵌套一层子目录：
 
 `%APPDATA%\Autodesk\ApplicationPlugins\CadTranslate.bundle\`
 
@@ -41,12 +41,12 @@ MSBuild.exe CadTranslate.Acad/CadTranslate.Acad.csproj /p:Configuration=Release 
 
 | 命令 | 说明 |
 |---|---|
-| `TRANSGUI` | 设置服务、语言、回填方式与批量翻译 |
-| `TRANS` | 选择对象后翻译；有两个及以上有效服务时打开多模型对比 |
+| `TRANSGUI` | 设置服务、语言和回填方式，或翻译选中的对象 |
+| `TRANS` | 翻译已选对象，或提示框选；有两个及以上有效服务时打开多模型对比 |
 | `TRANSALL` | 按当前设置翻译模型空间中的对象 |
 | `TRANSHELP` | 显示帮助和配置文件位置 |
 
-功能区提供“CAD翻译”入口；若未出现，可直接输入命令。
+“CAD翻译”功能区提供“设置 / 服务”和“翻译选中”。整图翻译从命令行运行 `TRANSALL`。
 
 ### 添加服务
 
@@ -95,7 +95,7 @@ OpenAI 兼容地址可填写根地址、以 `/v1` 结尾的地址或完整 `/cha
 
 ### 图纸处理范围
 
-批量引擎支持 TEXT、MTEXT、块属性、标注覆盖文字、多重引线，以及可选的块定义文字；默认跳过中文、纯数字和空文本。修改块定义会影响所有同名块参照。
+批量引擎支持 TEXT、MTEXT、块属性、标注覆盖文字、多重引线，以及可选的块定义文字；默认跳过中文、纯数字和空文本。修改块定义会影响所有同名块参照。多模型对比选择块参照时读取该参照的属性，不修改共享块定义。
 
 批量引擎按段处理 MTEXT，尽量保留格式控制码。多模型对比采用整段译文，并沿用高级设置中的显示方式。追加模式下对象位置、字高等属性保持不变；选择“换行”时 TEXT 会在原文下方新增同格式译文对象。重要图纸请先备份，翻译后检查显示效果。
 
@@ -108,7 +108,7 @@ OpenAI 兼容地址可填写根地址、以 `/v1` 结尾的地址或完整 `/cha
 - 保留原文时，在源对象所属空间新增译文文字：同行/斜杠模式根据原文宽度估算接排位置，换行模式放在下方。“天正译文位置”只调整换行模式的下移距离，真实天正对象的字形与对齐仍需在图纸副本中检查。
 - 旧 `TianzhengMode` 字段不再决定行为，保存时按统一选项同步为 `managed` / `overlay`；旧炸开模式不会被执行。
 
-无界面 AutoCAD 无法充分验证天正对象。更稳妥的方式是先用天正导出 T3 / 普通 CAD 文字，再在副本上翻译。多模型对比目前只收集直接选中的普通文字、标注覆盖文字和多重引线，不展开块定义或天正自定义对象。
+多模型对比会读取选区内受支持的天正文字、标注和引线。读不到文字时跳过对象并给出诊断；替换需要同一个文字成员可写，保留原文则需要可用的定位信息。真实天正对象的读取与回填应在加载相应组件的环境中用图纸副本验证。
 
 ## 配置安全
 
@@ -119,7 +119,7 @@ OpenAI 兼容地址可填写根地址、以 `/v1` 结尾的地址或完整 `/cha
 
 ## 发布打包
 
-完成 Release 构建后，运行 `scripts/package-release.ps1 -Version 1.0.31`。脚本只从明确列出的四个输入文件生成 ZIP，不读取 `%APPDATA%\CadTranslate\` 下的配置、模型数据或缓存。安装包在 GitHub Releases 提供，源码仓库不再保留旧版 ZIP。
+完成 Release 构建后，运行 `scripts/package-release.ps1 -Version 1.0.32`。脚本只从明确列出的四个输入文件生成 ZIP，不读取 `%APPDATA%\CadTranslate\` 下的配置、模型数据或缓存。安装包在 GitHub Releases 提供，源码仓库不再保留旧版 ZIP。
 
 ## 测试
 
@@ -133,7 +133,7 @@ python tests/mock_server.py 18080
 
 再在 PowerShell 运行 `tests/run-tests.ps1`，传入 MSBuild 可执行文件路径。测试包括核心编解码、默认设置、客户端、批量引擎、服务编辑窗口和多模型结果切换/采用防护。脚本输出失败时以非零状态退出。
 
-`tests/run-cad-tests.ps1` 使用相同 MSBuild 参数，在 AutoCAD Core Console 中测试三种排版、旋转 TEXT、块属性、MTEXT、标注和天正译文位置计算；只创建临时数据库，不改动用户图纸。它测试已构建的 Release DLL，先运行常规测试脚本完成构建。
+`tests/run-cad-tests.ps1` 使用相同 MSBuild 参数，在 AutoCAD Core Console 中测试三种排版、旋转 TEXT、块属性、MTEXT、标注、天正译文位置计算和 `TRANS` 预选对象。测试使用临时数据库和 AutoCAD 随附的示例图纸副本。先运行常规测试脚本构建 Release DLL。
 
 自动化测试不能代替 AutoCAD 内的真实交互验证。功能区、多文档交互和真实天正运行时需要在实际 CAD 环境中检查。
 

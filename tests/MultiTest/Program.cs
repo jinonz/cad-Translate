@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
@@ -25,16 +26,14 @@ static class Program
         typeof(MultiModelForm).GetMethod("AcceptSelected", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(form, null);
     }
 
-    static bool WaitForResults(DataGridView grid)
+    static bool WaitForResults(DataGridView grid, params string[] statuses)
     {
+        if (statuses.Length == 0) statuses = new[] { "完成", "完成" };
         var deadline = DateTime.UtcNow.AddSeconds(20);
         while (DateTime.UtcNow < deadline)
         {
             Application.DoEvents();
-            bool done = grid.Rows.Count == 2;
-            foreach (DataGridViewRow row in grid.Rows)
-                if (Convert.ToString(row.Cells[2].Value) != "完成") done = false;
-            if (done) return true;
+            if (grid.Rows.Cast<DataGridViewRow>().Select(row => Convert.ToString(row.Cells[2].Value)).SequenceEqual(statuses)) return true;
             Thread.Sleep(20);
         }
         return false;
@@ -62,7 +61,7 @@ static class Program
             Check("multimodel-original-choice-visible", keep.Visible && keep.Height <= 40 && keep.Width >= TextRenderer.MeasureText(keep.Text, keep.Font).Width);
             Check("multimodel-current-layout-label", keep.Text.Contains(settings.KeptTranslationLayoutName));
             Check("multimodel-source-text-visible", sourceText.Visible && sourceText.Height >= 50 && picker.Height >= 24);
-            Check("custom-target-language", form.TargetLanguage == "es");
+            Check("saved-target-language-name-and-code", Field<ComboBox>(form, "_cmbTarget").Text == "西班牙语" && form.TargetLanguage == "es");
             Check("source-readonly", Field<TextBox>(form, "_txtSource").ReadOnly);
             // 明确构造待完成行，避免本地接口瞬间完成使测试依赖机器速度。
             grid.CurrentCell = grid.Rows[0].Cells[1];
@@ -95,6 +94,45 @@ static class Program
             form.Close();
             Application.DoEvents();
             Check("close-during-request", form.IsDisposed);
+        }
+        settings = new AppSettings { SourceLanguage = "auto", TargetLanguage = "zh-CN" };
+        const string camera = "带云台的网络摄像机";
+        services[0].Model = "mock-echo";
+        using (var form = new MultiModelForm(settings, services, new List<string> { camera }))
+        {
+            form.Show();
+            var target = Field<ComboBox>(form, "_cmbTarget");
+            var grid = Field<DataGridView>(form, "_grid");
+            var run = Field<Button>(form, "_btnRun");
+            var list = Field<CheckedListBox>(form, "_svcList");
+            var status = Field<Label>(form, "_lblStatus");
+            Check("same-language-can-keep-text", WaitForResults(grid));
+            Check("target-options-use-full-names", target.Text == "简体中文" && target.Items.Cast<string>().SequenceEqual(
+                new[] { "简体中文", "繁体中文", "英语", "日语", "韩语", "德语", "法语", "俄语" }));
+            target.SelectedItem = "英语";
+            Check("target-switch-detects-untranslated-result", WaitForResults(grid, "原文未译", "完成"));
+            Check("target-switch-uses-english", form.TargetLanguage == "en" && Convert.ToString(grid.Rows[1].Cells[1].Value) == "Network camera with pan/tilt");
+            Check("select-first-usable-result", grid.CurrentRow == grid.Rows[1] && grid.Rows[1].Selected);
+            grid.CurrentCell = grid.Rows[0].Cells[1];
+            Accept(form);
+            Check("untranslated-result-cannot-be-applied", form.SelectedTranslation == null && form.Visible);
+            list.SetItemChecked(1, false);
+            run.PerformClick();
+            Check("no-usable-results", WaitForResults(grid, "原文未译") && grid.CurrentRow == null && status.Text.Contains("没有可采用"));
+
+            using (var largerFont = new System.Drawing.Font(form.Font.FontFamily, 14))
+            {
+                form.Font = largerFont;
+                form.Size = form.MinimumSize;
+                Application.DoEvents();
+                var label = target.Parent.Controls.OfType<Label>().Single(x => x.Text == "目标语言");
+                Check("target-label-fits-at-larger-font", label.Visible && label.Width >= label.PreferredWidth &&
+                    label.Height >= label.PreferredHeight && label.Right <= target.Left);
+                Check("run-button-fits-at-larger-font", run.Width >= run.PreferredSize.Width &&
+                    run.Height >= run.PreferredSize.Height && run.Right <= run.Parent.ClientSize.Width);
+                Check("list-and-grid-below-headings", list.Top >= list.Parent.Controls.OfType<Label>().Single().Bottom &&
+                    grid.Top >= grid.Parent.Controls.OfType<Label>().Single().Bottom);
+            }
         }
         Console.WriteLine("MultiModel failures=" + failures);
         Environment.Exit(failures == 0 ? 0 : 1);

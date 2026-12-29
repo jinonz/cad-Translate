@@ -17,13 +17,16 @@ $testDll = Join-Path $run 'CadLayoutTests.dll'
 & $csc /nologo /target:library "/out:$testDll" "/reference:$core" "/reference:$plugin" "/reference:$AcadDir\AcMgd.dll" "/reference:$AcadDir\AcCoreMgd.dll" "/reference:$AcadDir\AcDbMgd.dll" (Join-Path $PSScriptRoot 'CadLayoutTests.cs')
 if ($LASTEXITCODE -ne 0) { throw 'CAD layout test compilation failed' }
 $runDll = $testDll.Replace('\','/')
+$runPlugin = (Join-Path $run 'CadTranslate.dll').Replace('\','/')
+$fixture = Join-Path $run 'fixture.dwg'
+Copy-Item -LiteralPath (Join-Path $AcadDir 'Support\chroma.dwg') -Destination $fixture
 $script = Join-Path $run 'run.scr'
-[IO.File]::WriteAllLines($script, @('_.NETLOAD', ('"' + $runDll + '"'), 'CADTRANSLATE_LAYOUT_TESTS', '_.QUIT', '_Y'), [Text.Encoding]::ASCII)
+[IO.File]::WriteAllLines($script, @('_.NETLOAD', ('"' + $runPlugin + '"'), '_.NETLOAD', ('"' + $runDll + '"'), 'CADTRANSLATE_PREPARE_TRANS', '_TRANS', 'CADTRANSLATE_LAYOUT_TESTS', '_.QUIT', '_Y'), [Text.Encoding]::ASCII)
 $profile = Join-Path $run 'profile'
 $stdout = Join-Path $run 'stdout.log'
 $stderr = Join-Path $run 'stderr.log'
-$arguments = '/s "' + $script + '" /l en-US /isolate CadTranslateLayoutTests "' + $profile + '"'
-$process = Start-Process -FilePath $console -ArgumentList $arguments -WorkingDirectory $run -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+$arguments = '/i "' + $fixture + '" /s "' + $script + '" /l en-US /isolate CadTranslateLayoutTests "' + $profile + '"'
+$process = Start-Process -FilePath $console -ArgumentList $arguments -WorkingDirectory $run -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
 if (-not $process.WaitForExit(90000)) {
     Stop-Process -Id $process.Id -ErrorAction SilentlyContinue
     throw "AutoCAD console timed out; logs: $run"
@@ -32,5 +35,5 @@ $result = Join-Path $run 'cad-layout-results.txt'
 if (-not (Test-Path $result)) { throw "AutoCAD did not produce CAD layout results; logs: $run" }
 $lines = [IO.File]::ReadAllLines($result)
 $lines | ForEach-Object { Write-Output $_ }
-if ($lines -notcontains 'CAD layout failures=0') { throw 'CAD layout tests failed' }
+if ($lines -notcontains 'CAD layout failures=0' -or $lines -notcontains 'PASS trans-command-translates-preselected-text') { throw 'CAD layout or command tests failed' }
 Copy-Item $result (Join-Path $out 'cad-layout-results.txt') -Force

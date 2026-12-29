@@ -70,10 +70,10 @@ namespace CadTranslate.Acad.UI
         }
 
         private readonly ListView _lvServices;
-        private readonly ComboBox _cmbTarget, _cmbSource, _cmbScope;
+        private readonly ComboBox _cmbTarget, _cmbSource;
         private readonly Label _lblServiceInfo, _lblStatus, _lblCount, _lblProgress;
         private readonly Button _btnAdd, _btnEdit, _btnDel, _btnUp, _btnDown, _btnSetActive, _btnGlossary, _btnSettings;
-        private readonly Button _btnSaveSel, _btnSaveAll, _btnCancel;
+        private readonly Button _btnSaveSel, _btnCancel;
         private readonly TrackBar _progressBar;
         private readonly TextBox _txtLog;
         private readonly CheckBox _chkSub;
@@ -166,8 +166,8 @@ namespace CadTranslate.Acad.UI
             svcBox.Controls.Add(svcLayout);
             root.Controls.Add(svcBox, 0, 0);
 
-            // ---- ② 语言与范围（FlowLayoutPanel 自动换行，窗口变宽不会挤压文字） ----
-            var optBox = new GroupBox { Text = "  ② 语言与范围", Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6) };
+            // ---- ② 语言与翻译选项 ----
+            var optBox = new GroupBox { Text = "  ② 语言与翻译选项", Dock = DockStyle.Fill, Padding = new Padding(8, 4, 8, 6) };
             var optFlow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(0, 2, 0, 0) };
             optFlow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             optFlow.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
@@ -182,12 +182,8 @@ namespace CadTranslate.Acad.UI
             line1.Controls.Add(_cmbSource);
             line1.Controls.Add(NewLabel("目标语言"));
             _cmbTarget = new ComboBox { Width = 150, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(2, 0, 14, 0) };
-            for (int i = 1; i < _langCodes.Length; i++) _cmbTarget.Items.Add(_langNames[i] + " (" + _langCodes[i] + ")");
+            for (int i = 1; i < _langNames.Length; i++) _cmbTarget.Items.Add(_langNames[i]);
             line1.Controls.Add(_cmbTarget);
-            line1.Controls.Add(NewLabel("翻译范围"));
-            _cmbScope = new ComboBox { Width = 220, DropDownStyle = ComboBoxStyle.DropDownList, Margin = new Padding(2, 0, 0, 0) };
-            _cmbScope.Items.AddRange(new object[] { "选中的对象（手动选择）", "整个图纸（模型空间+属性+块）", "整个图纸（含布局）" });
-            line1.Controls.Add(_cmbScope);
 
             var writebackRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 2, 0, 2) };
             writebackRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -220,14 +216,12 @@ namespace CadTranslate.Acad.UI
             // ---- 操作按钮 ----
             var ops = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Padding = new Padding(0, 6, 0, 6) };
             _btnSaveSel = MakeBigBtn("翻译选中对象", 156);
-            _btnSaveAll = MakeBigBtn("翻译整个图纸", 156);
             _btnCancel = MakeBigBtn("取消", 88); _btnCancel.Enabled = false;
             _btnSettings = MakeBtn("高级设置…", 170);
             _btnSettings.Dock = DockStyle.None;
             _btnSettings.Size = new Size(170, 38);
             _lblProgress = new Label { AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(12, 12, 0, 0), Text = "" };
             ops.Controls.Add(_btnSaveSel);
-            ops.Controls.Add(_btnSaveAll);
             ops.Controls.Add(new Panel { Width = 8, Height = 10 });
             ops.Controls.Add(_btnCancel);
             ops.Controls.Add(_btnSettings);
@@ -265,8 +259,7 @@ namespace CadTranslate.Acad.UI
             _btnSetActive.Click += (s, e) => { _settings.ActiveServiceId = SelectedServiceId ?? _settings.ActiveServiceId; RefreshServices(); SaveSettings(); };
             _btnGlossary.Click += (s, e) => OpenGlossary();
             _btnSettings.Click += (s, e) => OpenAdvancedSettings();
-            _btnSaveSel.Click += (s, e) => StartTranslate(true);
-            _btnSaveAll.Click += (s, e) => StartTranslate(false);
+            _btnSaveSel.Click += (s, e) => StartTranslate();
             _btnCancel.Click += (s, e) => RequestCancel();
             FormClosing += (s, e) => { if (_running) { e.Cancel = true; RequestCancel(); } };
             FormClosed += (s, e) => { if (ReferenceEquals(_instance, this)) _instance = null; };
@@ -331,7 +324,6 @@ namespace CadTranslate.Acad.UI
             SelectCombo(_cmbTarget, _settings.TargetLanguage);
             _chkSub.Checked = _settings.TranslateBlockDefinitions || _settings.TranslateAttributes;
             if (_cmbKeepMode != null) _cmbKeepMode.SelectedIndex = _settings.KeepOriginal ? 1 : 0;
-            _cmbScope.SelectedIndex = 0;
         }
 
         private void SelectCombo(ComboBox cb, string code)
@@ -511,22 +503,47 @@ namespace CadTranslate.Acad.UI
             }
         }
 
+        internal static void OpenMultiModelDialogForSelection(IEnumerable<ObjectId> ids, List<ServiceConfig> services, Document doc)
+        {
+            var diagnostics = new List<string>();
+            var targets = SelectionTextAccess.CollectTargets(doc.Database, ids, diagnostics);
+            foreach (var diagnostic in diagnostics.Take(20)) doc.Editor.WriteMessage("\n  - " + diagnostic);
+            var sources = SelectionTextAccess.UniqueTexts(targets);
+            if (sources.Count == 0)
+            {
+                doc.Editor.WriteMessage("\n选中的对象里没有可翻译的文字。");
+                return;
+            }
+
+            using (var host = new TranslateForm())
+            {
+                host.ShowMultiModelResults(doc, targets, sources, services, false);
+            }
+        }
+
         /// <summary>从命令行选区直接打开多模型对比（选区已完成，不再提示选取）。</summary>
         public void OpenMultiModelForSelection(List<ObjectId> ids, List<string> sources, List<ServiceConfig> services, bool restoreWindow = true, Document doc = null)
         {
             if (ids == null || ids.Count == 0 || sources == null || sources.Count == 0) return;
-            _pendingMultiObjectIds = new List<ObjectId>(ids);
-            _pendingMultiDoc = doc ?? Application.DocumentManager.MdiActiveDocument;
-            var targetSettings = _settings;
+            doc = doc ?? Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            var targets = SelectionTextAccess.CollectTargets(doc.Database, ids);
+            ShowMultiModelResults(doc, targets, sources, services ?? _services.Where(s => s.Enabled).ToList(), restoreWindow);
+        }
+
+        private void ShowMultiModelResults(Document doc, List<SelectedTextTarget> targets, List<string> sources,
+            List<ServiceConfig> services, bool restoreWindow)
+        {
             HideForSelection();
             try
             {
-                using (var f = new MultiModelForm(targetSettings, services ?? _services.Where(s => s.Enabled).ToList(), sources))
+                using (var f = new MultiModelForm(_settings, services, sources))
                 {
                     var r = f.ShowDialog(this);
-                    if (r != DialogResult.OK || string.IsNullOrEmpty(f.SelectedTranslation)) return;
+                    if (r != DialogResult.OK || string.IsNullOrWhiteSpace(f.SelectedSource) ||
+                        string.IsNullOrWhiteSpace(f.SelectedTranslation)) return;
                     _settings.TargetLanguage = f.TargetLanguage;
-                    ApplyMultiModelResult(_pendingMultiDoc ?? Application.DocumentManager.MdiActiveDocument, _pendingMultiObjectIds, f.SelectedSource, f.SelectedTranslation, f.KeepOriginal);
+                    ApplyMultiModelResult(doc, targets, f.SelectedSource, f.SelectedTranslation, f.KeepOriginal);
                 }
             }
             finally
@@ -535,8 +552,6 @@ namespace CadTranslate.Acad.UI
             }
         }
 
-        private Document _pendingMultiDoc;
-        private List<ObjectId> _pendingMultiObjectIds;
         private void OpenMultiModel()
         {
             var doc = Application.DocumentManager.MdiActiveDocument;
@@ -549,127 +564,44 @@ namespace CadTranslate.Acad.UI
             }
 
             // 1) 选择对象，收集所有待翻译文字（去重保序）
-            List<ObjectId> ids = new List<ObjectId>();
-            var texts = new List<string>();
+            List<SelectedTextTarget> targets;
             HideForSelection();
             try
             {
                 doc.Editor.WriteMessage("\n请选择要翻译的对象（文字/多行文字/属性/标注）…");
                 var ss = TranslationExecutor.PromptSelection(doc.Editor);
                 if (ss == null || ss.Count == 0) { Log("未选择对象，已取消。"); return; }
-                foreach (SelectedObject so in ss) ids.Add(so.ObjectId);
-                var seen = new HashSet<string>(StringComparer.Ordinal);
-                using (var tr = doc.Database.TransactionManager.StartTransaction())
-                {
-                    foreach (var id in ids)
-                    {
-                        var ent = tr.GetObject(id, OpenMode.ForRead) as Entity;
-                        if (ent == null) continue;
-                        string t = null;
-                        var dt = ent as DBText;
-                        if (dt != null) t = dt.TextString;
-                        if (t == null) { var mt = ent as MText; if (mt != null) t = mt.Text; }
-                        if (t == null) { var ar = ent as AttributeReference; if (ar != null) t = ar.TextString; }
-                        if (t == null) { var dm = ent as Dimension; if (dm != null) t = dm.DimensionText; }
-                        if (t == null) { var ml = ent as MLeader; if (ml != null && ml.MText != null) t = ml.MText.Text; }
-                        if (string.IsNullOrWhiteSpace(t)) continue;
-                        if (seen.Add(t)) texts.Add(t);
-                    }
-                    tr.Commit();
-                }
+                var diagnostics = new List<string>();
+                targets = SelectionTextAccess.CollectTargets(doc.Database, ss.GetObjectIds(), diagnostics);
+                foreach (var diagnostic in diagnostics.Take(20)) Log("  - " + diagnostic);
             }
+            catch (Exception ex) { Log("读取选区失败：" + ex.Message); return; }
             finally { RestoreAfterSelection(); }
 
+            var texts = SelectionTextAccess.UniqueTexts(targets);
             if (texts.Count == 0) { MessageBox.Show(this, "选中的对象里没有可翻译的文字。", "提示"); return; }
 
-            // 2) 弹出多模型对比窗口（打开即自动翻译），暂时隐藏主设置窗体避免同时出现两个界面。
-            HideForSelection();
-            try
-            {
-                using (var f = new MultiModelForm(_settings, enabled, texts))
-                {
-                    var r = f.ShowDialog(this);
-                    if (r != DialogResult.OK || string.IsNullOrEmpty(f.SelectedTranslation)) return;
-                    _settings.TargetLanguage = f.TargetLanguage;
-                    ApplyMultiModelResult(doc, ids, f.SelectedSource, f.SelectedTranslation, f.KeepOriginal);
-                }
-            }
-            finally { RestoreAfterSelection(); }
+            ShowMultiModelResults(doc, targets, texts, enabled, true);
         }
 
         /// <summary>把选中的译文写回文字与所选原文一致的对象。</summary>
-        private void ApplyMultiModelResult(Document doc, List<ObjectId> ids, string source, string translation, bool keepOriginal)
+        private void ApplyMultiModelResult(Document doc, List<SelectedTextTarget> targets, string source, string translation, bool keepOriginal)
         {
-            int changed = 0;
             try
             {
-                var src = (source ?? "").Trim();
+                var diagnostics = new List<string>();
+                int changed;
                 using (var docLock = doc.LockDocument())
-                using (var tr = doc.Database.TransactionManager.StartTransaction())
                 {
-                    foreach (var id in ids)
-                    {
-                        var ent = tr.GetObject(id, OpenMode.ForWrite) as Entity;
-                        if (ent == null) continue;
-
-                        string cur = null;
-                        var dt = ent as DBText;
-                        var ar = ent as AttributeReference;
-                        if (ar != null) cur = ar.TextString;
-                        else if (dt != null) cur = dt.TextString;
-                        var mt = ent as MText;
-                        if (mt != null) cur = mt.Text;
-                        var dm = ent as Dimension;
-                        if (dm != null) cur = dm.DimensionText;
-                        var ml = ent as MLeader;
-                        if (ml != null && ml.MText != null) cur = ml.MText.Text;
-                        if (cur == null) continue;
-                        // 只在文字与所选原文一致时替换，避免把不同的文字都改成同一句
-                        if (src.Length > 0 && !string.Equals(cur.Trim(), src, StringComparison.Ordinal)) continue;
-
-                        if (ar != null)
-                        {
-                            if (keepOriginal) CadTranslate.Acad.TranslationExecutor.ApplyKeptAttribute(ar, cur, translation, _settings);
-                            else ar.TextString = translation;
-                            changed++; continue;
-                        }
-                        if (dt != null)
-                        {
-                            if (keepOriginal) CadTranslate.Acad.TranslationExecutor.ApplyKeptDbText(dt, cur, translation, tr, _settings);
-                            else dt.TextString = translation;
-                            changed++; continue;
-                        }
-                        if (mt != null)
-                        {
-                            mt.Contents = keepOriginal
-                                ? CadTranslate.Acad.TranslationExecutor.AppendKeptMTextContents(mt.Contents, translation, _settings)
-                                : EscapeMText(translation);
-                            changed++; continue;
-                        }
-                        if (ml != null)
-                        {
-                            using (var leaderText = ml.MText)
-                            {
-                                leaderText.Contents = keepOriginal
-                                    ? CadTranslate.Acad.TranslationExecutor.AppendKeptMTextContents(leaderText.Contents, translation, _settings)
-                                    : EscapeMText(translation);
-                                ml.MText = leaderText;
-                            }
-                            changed++; continue;
-                        }
-                        if (dm != null)
-                        {
-                            dm.DimensionText = keepOriginal ? CadTranslate.Acad.TranslationExecutor.FormatKeptDimensionOverride(_settings, cur, translation) : translation;
-                            changed++;
-                        }
-                    }
-                    tr.Commit();
+                    changed = SelectionTextAccess.ApplyMatching(doc.Database, targets, source,
+                        translation, _settings, keepOriginal, diagnostics);
                 }
                 _settings.KeepOriginal = keepOriginal;
                 SelectCombo(_cmbTarget, _settings.TargetLanguage);
                 _cmbKeepMode.SelectedIndex = keepOriginal ? 1 : 0;
                 SaveSettings();
                 Log("多模型对比：选定译文已写回 " + changed + " 个对象" + (keepOriginal ? "（保留原文并追加译文）" : "（替换原文）"));
+                foreach (var diagnostic in diagnostics.Take(20)) Log("  - " + diagnostic);
                 if (changed > 0)
                 {
                     try { doc.SendStringToExecute("_.REGENALL ", true, false, false); } catch { }
@@ -683,12 +615,6 @@ namespace CadTranslate.Acad.UI
             {
                 MessageBox.Show(this, "写回失败：" + ex.Message, "错误");
             }
-        }
-
-        private static string EscapeMText(string text)
-        {
-            return (text ?? "").Replace("\\", "\\\\").Replace("{", "\\{").Replace("}", "\\}")
-                .Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\\P");
         }
 
         private void OpenAdvancedSettings()
@@ -709,14 +635,14 @@ namespace CadTranslate.Acad.UI
             _lblProgress.Text = "正在取消…";
         }
 
-        private void StartTranslate(bool forceSelect)
+        private void StartTranslate()
         {
             if (_running) return;
             // 选择模式：先在 UI 线程上完成“选择对象”交互，再进入后台翻译，避免跨线程调用编辑器的选择提示
             SaveSettings();
             var settings = _settings;
             // 已启用多个有效服务时，“翻译选中对象”直接进入多模型结果选择流程，不先单独调用默认服务。
-            if (forceSelect && _services != null)
+            if (_services != null)
             {
                 var validServices = _services.Where(Commands.IsServiceUsable).ToList();
                 if (validServices.Count >= 2) { OpenMultiModel(); return; }
@@ -734,32 +660,25 @@ namespace CadTranslate.Acad.UI
             var doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null) { MessageBox.Show(this, "没有打开的图纸", "提示"); return; }
 
-            HashSet<ObjectId> selection = null;
-            bool includeLayouts = _cmbScope.SelectedIndex == 2;
-            bool selectMode = forceSelect || _cmbScope.SelectedIndex == 0;
-            if (selectMode)
+            HashSet<ObjectId> selection;
+            HideForSelection();
+            try
             {
-                // 先隐藏翻译主窗口，否则会遮挡 AutoCAD 的“选择对象”交互与选择提示
-                HideForSelection();
-                try
-                {
-                    doc.Editor.WriteMessage("\n请选择要翻译的对象（文字/多行文字/属性块/标注/引线）…");
-                    var ss = TranslationExecutor.PromptSelection(doc.Editor);
-                    if (ss == null || ss.Count == 0) { Log("未选择对象，已取消。"); RestoreAfterSelection(); return; }
-                    selection = new HashSet<ObjectId>();
-                    foreach (SelectedObject so in ss) selection.Add(so.ObjectId);
-                }
-                catch (Exception ex) { Log("选择对象失败：" + ex.Message); RestoreAfterSelection(); return; }
+                doc.Editor.WriteMessage("\n请选择要翻译的对象（文字/多行文字/属性块/标注/引线）…");
+                var ss = TranslationExecutor.PromptSelection(doc.Editor);
+                if (ss == null || ss.Count == 0) { Log("未选择对象，已取消。"); return; }
+                selection = new HashSet<ObjectId>(ss.GetObjectIds());
             }
+            catch (Exception ex) { Log("选择对象失败：" + ex.Message); return; }
+            finally { RestoreAfterSelection(); }
 
-            RestoreAfterSelection();
             _running = true;
             _cancelRequested = false;
             _cts = new CancellationTokenSource();
-            _btnSaveSel.Enabled = false; _btnSaveAll.Enabled = false; _btnCancel.Enabled = true;
+            _btnSaveSel.Enabled = false; _btnCancel.Enabled = true;
             SetProgress(0, "正在采集…");
             Log("──────────────────────────────");
-            Log((selection != null ? "翻译选中对象 " : "翻译整个图纸 ") + "→ " + Languages.NameOf(settings.TargetLanguage) + " ，服务：" + svc.Name);
+            Log("翻译选中对象 → " + Languages.NameOf(settings.TargetLanguage) + " ，服务：" + svc.Name);
 
             var ctx = new EngineContext
             {
@@ -768,7 +687,6 @@ namespace CadTranslate.Acad.UI
                 Cache = PluginState.Cache,
                 Collect = Commands.BuildCollectOptions(settings),
             };
-            ctx.Collect.ModelSpaceOnly = !includeLayouts;
             // 免费接口适合逐条请求，避免被限流（也可在高级设置里改回批量）
             if (ProviderTypes.IsFree(svc.Type)) { settings.BatchSize = 1; settings.Concurrency = 1; }
 
@@ -829,7 +747,7 @@ namespace CadTranslate.Acad.UI
         private void Finish()
         {
             _running = false;
-            _btnSaveSel.Enabled = true; _btnSaveAll.Enabled = true; _btnCancel.Enabled = false;
+            _btnSaveSel.Enabled = true; _btnCancel.Enabled = false;
             try { _cts.Dispose(); } catch { }
             _cts = null;
         }

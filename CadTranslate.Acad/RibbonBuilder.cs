@@ -49,8 +49,7 @@ namespace CadTranslate.Acad
             if (ribbon == null || _built) return;
             var panelSource = new RibbonPanelSource { Title = "CAD 图纸翻译" };
             panelSource.Items.Add(MakeButton("设置 / 服务", "打开 CAD 图纸翻译窗口：添加 API 服务、设置语言、术语表、批量翻译", "TRANSGUI", "T", MakeIcon(System.Drawing.Color.FromArgb(0x1E, 0x88, 0xE5), "译")));
-            panelSource.Items.Add(MakeButton("翻译选中", "选择文字对象并原位翻译回填", "TRANS", "S", MakeIcon(System.Drawing.Color.FromArgb(0x2E, 0x7D, 0x32), "选")));
-            panelSource.Items.Add(MakeButton("翻译整图", "翻译整个图纸（文字/多行文字/属性/标注/引线）", "TRANSALL", "A", MakeIcon(System.Drawing.Color.FromArgb(0xE6, 0x51, 0x00), "全")));
+            panelSource.Items.Add(MakeButton("翻译选中", "翻译已选对象，或框选要翻译的对象", "TRANS", "S", MakeIcon(System.Drawing.Color.FromArgb(0x2E, 0x7D, 0x32), "选")));
 
 
             var tab = new RibbonTab { Title = "CAD翻译", Id = TabId, IsContextualTab = false };

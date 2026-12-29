@@ -57,6 +57,13 @@ namespace CadTranslate.Acad
         // ---------------- 选 择 ----------------
         public static SelectionSet PromptSelection(Editor ed)
         {
+            // Accept preselected objects as well as a fresh window selection.
+            var implied = ed.SelectImplied();
+            if (implied.Status == PromptStatus.OK && implied.Value != null && implied.Value.Count > 0)
+            {
+                ed.SetImpliedSelection(new ObjectId[0]);
+                return implied.Value;
+            }
             // 不给 GetSelection 限定标准 DXF 类型：天正自定义引线/标注通常使用
             // TCH_* 类名，不匹配 TEXT/LEADER/MLEADER 的过滤器，之前会直接报 0 个对象。
             var opts = new PromptSelectionOptions
@@ -639,20 +646,7 @@ namespace CadTranslate.Acad
             if (!id.IsValid) return false;
             var ent = tr.GetObject(id, OpenMode.ForWrite) as Entity;
             if (ent == null) return false;
-            try
-            {
-                dynamic dw = ent.AcadObject;
-                try { dw.Text = seg.Translation; return true; } catch { }
-                try { dw.TextString = seg.Translation; return true; } catch { }
-                try { dw.Contents = seg.Translation; return true; } catch { }
-            }
-            catch { }
-            // 原生 setter 属于 TDbText，不能传入 TDbMText 或其它自定义类指针。
-            string dxf = seg.TianzhengDxfName;
-            if ((string.Equals(dxf, "TCH_TEXT", StringComparison.OrdinalIgnoreCase) ||
-                 string.Equals(dxf, "TDBTEXT", StringComparison.OrdinalIgnoreCase)) &&
-                TianzhengReader.TryNativeSetText(ent.UnmanagedObject, seg.Translation)) return true;
-            return false;
+            return TianzhengReader.TryWriteText(ent, seg.TianzhengDxfName, seg.TianzhengText, seg.Translation);
         }
 
         private bool CreateOverlay(Transaction tr, TextSegment seg, AppSettings settings, ApplyResult result)
@@ -688,6 +682,46 @@ namespace CadTranslate.Acad
                 result.Errors.Add("创建叠加译文失败：" + ex.Message);
                 return false;
             }
+        }
+
+        public static string EscapePlainMText(string text)
+        {
+            return (text ?? "").Replace("\\", "\\\\").Replace("{", "\\{").Replace("}", "\\}")
+                .Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\\P");
+        }
+
+        public static bool ApplySelectedTianzhengOverlay(Entity source, TextSegment geometry, string translation,
+            Transaction tr, AppSettings settings, out string reason)
+        {
+            reason = null;
+            // Re-read geometry in this transaction; never create a translation at a guessed origin.
+            if (source == null || !TianzhengReader.TryPopulateOverlayGeometry(source, geometry))
+            {
+                reason = "天正对象未提供可用的文字插入点或字高，无法安全定位译文；原对象未修改";
+                return false;
+            }
+            var owner = tr.GetObject(source.OwnerId, OpenMode.ForWrite) as BlockTableRecord;
+            if (owner == null) { reason = "无法取得原对象所属空间；原对象未修改"; return false; }
+            var layerName = string.IsNullOrWhiteSpace(settings.TianzhengOverlayLayer) ? source.Layer : settings.TianzhengOverlayLayer;
+            var layers = (LayerTable)tr.GetObject(source.Database.LayerTableId, OpenMode.ForRead);
+            if (!layers.Has(layerName))
+            {
+                layers.UpgradeOpen();
+                var layer = new LayerTableRecord { Name = layerName };
+                layers.Add(layer); tr.AddNewlyCreatedDBObject(layer, true);
+            }
+            using (var text = new MText())
+            {
+                text.SetDatabaseDefaults(source.Database);
+                text.Layer = layerName; text.TextHeight = geometry.Height;
+                text.Location = KeptOverlayPosition(settings, geometry);
+                text.Rotation = geometry.Rotation;
+                text.Attachment = AttachmentPoint.BottomLeft;
+                // This helper is called only for keep-original mode, even before settings are saved.
+                text.Contents = EscapePlainMText((settings.KeptTranslationSeparator == " / " ? " / " : "") + translation);
+                owner.AppendEntity(text); tr.AddNewlyCreatedDBObject(text, true);
+            }
+            return true;
         }
 
         public static string KeptOverlayText(AppSettings settings, string translation)

@@ -172,8 +172,15 @@ namespace CadTranslate.Acad
                     Application.DoEvents();
                     var mode = Descendants(form).OfType<ComboBox>().Single(c => c.Name == "TranslationMode");
                     var apply = form.GetType().GetMethod("ApplySettings", BindingFlags.NonPublic | BindingFlags.Instance);
-                    if (mode.Items.Count != 2 || mode.Width > 440 || mode.DropDownHeight > 56 || Descendants(form).Any(c => c.Text == "天正对象处理" || c.Text == "普通文字回填方式"))
-                        throw new Exception("Duplicate writeback controls remain");
+                    var target = (ComboBox)form.GetType().GetField("_cmbTarget", BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form);
+                    if (target.Text != "简体中文") throw new Exception("Main window did not display the saved target language name");
+                    target.SelectedItem = "英语";
+                    apply.Invoke(form, null);
+                    if (PluginState.Settings.TargetLanguage != "en") throw new Exception("Main window did not apply the English language code");
+                    if (mode.Items.Count != 2 || mode.Width > 440 || mode.DropDownHeight > 56 || Descendants(form).Any(c => c.Text == "天正对象处理" || c.Text == "普通文字回填方式" || c.Text == "翻译范围" || c.Text.Contains("翻译整个图纸")))
+                        throw new Exception("Duplicate writeback or full-drawing controls remain");
+                    if (Descendants(form).OfType<Button>().Any(b => b.Text.Contains("翻译整个图纸")))
+                        throw new Exception("Full-drawing translation button remains on the main form");
                     foreach (var size in new[] { form.MinimumSize, new Size(1280, 900) })
                     {
                         form.Size = size;

@@ -116,6 +116,17 @@ class Program
         Check("openai-models", models.Contains("mock-chat") && models.Contains("mock-chat-pro"), string.Join(",", models));
         var bl = ((IBatchLlmClient)client).TranslateBatch(new List<string> { "A B", "C" }, "en", "zh-CN");
         Check("openai-batch", bl.Count == 2 && bl[0] == "译[A] 译[B]" && bl[1] == "译[C]", string.Join(" | ", bl));
+        const string cameraChinese = "带云台的网络摄像机";
+        const string cameraEnglish = "Network camera with pan/tilt";
+        Check("prompt-long-and-short-language-variables",
+            PromptRenderer.Render("$sourceLang / $source → $targetLang / $target", "中文", "英语", "") == "中文 / 中文 → 英语 / 英语");
+        Check("openai-single-uses-request-target", client.Translate(cameraChinese, "zh-CN", "en") == cameraEnglish);
+        Check("openai-batch-uses-request-target", ((IBatchLlmClient)client).TranslateBatch(new[] { cameraChinese }, "zh-CN", "en").SequenceEqual(new[] { cameraEnglish }));
+        var claude = new AnthropicClient(new ServiceConfig { BaseUrl = "http://127.0.0.1:18080", Model = "mock-claude" }, settings);
+        Check("anthropic-single-uses-request-target", claude.Translate(cameraChinese, "zh-CN", "en") == cameraEnglish);
+        Check("anthropic-batch-uses-request-target", claude.TranslateBatch(new[] { cameraChinese }, "zh-CN", "en").SequenceEqual(new[] { cameraEnglish }));
+        var memory = new MyMemoryFreeClient(new ServiceConfig { BaseUrl = "http://127.0.0.1:18080/mymemory" });
+        Check("mymemory-detects-chinese-source", memory.Translate(cameraChinese, "auto", "en") == cameraEnglish);
 
         // ---------- Client: CustomTemplate ----------
         var custom = new ServiceConfig

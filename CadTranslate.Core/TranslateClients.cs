@@ -99,10 +99,10 @@ namespace CadTranslate.Core
         {
             if (template == null) template = "";
             return template
-                .Replace("$source", source ?? "")
                 .Replace("$sourceLang", source ?? "")
-                .Replace("$target", target ?? "")
+                .Replace("$source", source ?? "")
                 .Replace("$targetLang", target ?? "")
+                .Replace("$target", target ?? "")
                 .Replace("$content", content ?? "");
         }
 
@@ -121,23 +121,17 @@ namespace CadTranslate.Core
     public class OpenAiCompatibleClient : ITranslateClient, IBatchLlmClient
     {
         private readonly ServiceConfig _cfg;
-        private readonly string _promptTemplate;
-        private readonly bool _sendGlossary;
-        private readonly List<DictionaryEntry> _glossary;
-        private readonly string _targetName;
-        private readonly string _sourceName;
+        private readonly AppSettings _settings;
+        private readonly Dictionary<string, string> _languageMap;
 
         public OpenAiCompatibleClient(ServiceConfig cfg, AppSettings settings)
         {
             _cfg = cfg;
+            _settings = settings;
             _systemTemplate = string.IsNullOrWhiteSpace(cfg.SystemPrompt) ? (settings.PromptTemplate ?? AppSettings.DefaultSystemPrompt) : cfg.SystemPrompt;
             _userTemplate = string.IsNullOrWhiteSpace(cfg.SystemPrompt) && !string.IsNullOrWhiteSpace(cfg.UserPrompt) ? cfg.UserPrompt : null;
-            _sendGlossary = settings.SendGlossaryToLlm;
-            _glossary = settings.Glossary ?? new List<DictionaryEntry>();
-            var map = ParseMap(cfg.LanguageMapJson);
-            _targetName = PromptRenderer.LanguageName(settings.TargetLanguage, map);
-            _sourceName = PromptRenderer.LanguageName(settings.SourceLanguage, map);
-            _glossaryText = settings.SendGlossaryToLlm ? BuildGlossaryText(_glossary) : "";
+            _languageMap = ParseMap(cfg.LanguageMapJson);
+            _glossaryText = settings.SendGlossaryToLlm ? BuildGlossaryText(settings.Glossary) : "";
         }
 
         private readonly string _systemTemplate;
@@ -153,19 +147,19 @@ namespace CadTranslate.Core
             return sb.ToString();
         }
 
-        private string RenderSystem()
+        private string RenderSystem(string sourceName, string targetName)
         {
             var t = (string.IsNullOrEmpty(_systemTemplate) ? AppSettings.DefaultSystemPrompt : _systemTemplate);
-            return PromptRenderer.Render(t, _sourceName, _targetName, "");
+            return PromptRenderer.Render(t, sourceName, targetName, "");
         }
 
-        private string RenderUser(string content)
+        private string RenderUser(string content, string sourceName, string targetName)
         {
             if (_userTemplate != null)
-                return PromptRenderer.Render(_userTemplate, _sourceName, _targetName, content);
+                return PromptRenderer.Render(_userTemplate, sourceName, targetName, content);
             var sb = new StringBuilder();
             // 保持简短、指令在前、原文放在最后（兼容讯飞 Spark Lite 等轻量模型；过长/中文系统提示词可能被原样复制）
-            sb.Append("Translate the CAD drawing text below into ").Append(_targetName).Append(". Output only the translation. Keep line breaks.\n");
+            sb.Append("Translate the CAD drawing text below into ").Append(targetName).Append(". Output only the translation. Keep line breaks.\n");
             if (_glossaryText.Length > 0) sb.Append("Glossary (use these terms):\n").Append(_glossaryText);
             sb.Append("Text:\n").Append(content);
             return sb.ToString();
@@ -174,12 +168,14 @@ namespace CadTranslate.Core
         public List<string> TranslateBatch(IList<string> texts, string sourceLang, string targetLang)
         {
             if (texts == null || texts.Count == 0) return new List<string>();
+            var sourceName = PromptRenderer.LanguageName(sourceLang ?? _settings.SourceLanguage, _languageMap);
+            var targetName = PromptRenderer.LanguageName(targetLang ?? _settings.TargetLanguage, _languageMap);
             var sb = new StringBuilder();
-            sb.Append("Translate every string in the JSON array below into ").Append(_targetName).Append(". ");
+            sb.Append("Translate every string in the JSON array below into ").Append(targetName).Append(". ");
             sb.Append("Return ONLY a JSON array of the same length (JSON format like [\"translation1\",\"translation2\"]), same order, no explanations, no numbering, no markdown.\n");
             if (_glossaryText.Length > 0) sb.Append("Glossary (use these terms):\n").Append(_glossaryText);
             sb.Append("Input array:\n").Append(Json.Serialize(texts.ToList()));
-            var json = Json.Serialize(BuildBody(sb.ToString(), false));
+            var json = Json.Serialize(BuildBody(sb.ToString(), RenderSystem(sourceName, targetName)));
             var resp = HttpHelpers.Send("POST", Endpoint, BuildHeaders(), json, _cfg.TimeoutSeconds);
             var content = ExtractContent(resp);
             var arr = BatchJson.ParseStringArray(content, texts.Count);
@@ -225,16 +221,16 @@ namespace CadTranslate.Core
             }
         }
 
-        private Dictionary<string, object> BuildBody(string userContent, bool stream)
+        private Dictionary<string, object> BuildBody(string userContent, string systemPrompt)
         {
             var body = new Dictionary<string, object>();
             body["model"] = _cfg.Model;
             var msgs = new List<object>();
-            msgs.Add(new Dictionary<string, object> { { "role", "system" }, { "content", RenderSystem() } });
+            msgs.Add(new Dictionary<string, object> { { "role", "system" }, { "content", systemPrompt } });
             msgs.Add(new Dictionary<string, object> { { "role", "user" }, { "content", userContent } });
             body["messages"] = msgs;
             body["temperature"] = _cfg.Temperature;
-            body["stream"] = stream;
+            body["stream"] = false;
             if (!string.IsNullOrWhiteSpace(_cfg.ExtraBody))
             {
                 var extra = Json.DeserializeObject(_cfg.ExtraBody);
@@ -266,7 +262,9 @@ namespace CadTranslate.Core
         public string Translate(string text, string sourceLang, string targetLang)
         {
             if (string.IsNullOrEmpty(text)) return text;
-            var json = Json.Serialize(BuildBody(RenderUser(text), false));
+            var sourceName = PromptRenderer.LanguageName(sourceLang ?? _settings.SourceLanguage, _languageMap);
+            var targetName = PromptRenderer.LanguageName(targetLang ?? _settings.TargetLanguage, _languageMap);
+            var json = Json.Serialize(BuildBody(RenderUser(text, sourceName, targetName), RenderSystem(sourceName, targetName)));
             var resp = HttpHelpers.Send("POST", Endpoint, BuildHeaders(), json, _cfg.TimeoutSeconds);
             return ExtractContent(resp);
         }
@@ -325,11 +323,7 @@ namespace CadTranslate.Core
 
         public string TestConnection()
         {
-            var msgs = new List<object>();
-            msgs.Add(new Dictionary<string, object> { { "role", "system" }, { "content", "" } });
-            msgs.Add(new Dictionary<string, object> { { "role", "user" }, { "content", "你好" } });
-            var body = BuildBody("你好", false);
-            body["messages"] = msgs;
+            var body = BuildBody("你好", "");
             var json = Json.Serialize(body);
             var resp = HttpHelpers.Send("POST", Endpoint, BuildHeaders(), json, _cfg.TimeoutSeconds);
             return ExtractContent(resp);
@@ -388,13 +382,10 @@ namespace CadTranslate.Core
             }
         }
 
-        private string SystemPrompt
+        private string RenderSystem(string sourceLang, string targetLang)
         {
-            get
-            {
-                var tpl = string.IsNullOrWhiteSpace(_cfg.SystemPrompt) ? (_settings.PromptTemplate ?? AppSettings.DefaultSystemPrompt) : _cfg.SystemPrompt;
-                return PromptRenderer.Render(tpl, PromptRenderer.LanguageName(_settings.SourceLanguage), PromptRenderer.LanguageName(_settings.TargetLanguage), "");
-            }
+            var tpl = string.IsNullOrWhiteSpace(_cfg.SystemPrompt) ? (_settings.PromptTemplate ?? AppSettings.DefaultSystemPrompt) : _cfg.SystemPrompt;
+            return PromptRenderer.Render(tpl, PromptRenderer.LanguageName(sourceLang), PromptRenderer.LanguageName(targetLang), "");
         }
 
         public string Translate(string text, string sourceLang, string targetLang)
@@ -403,7 +394,7 @@ namespace CadTranslate.Core
             var sb = new StringBuilder();
             sb.Append("把下面的 CAD 图纸文字翻译为 ").Append(PromptRenderer.LanguageName(targetLang)).Append("，只输出译文；保持换行，不要解释。\n<待翻译>\n");
             sb.Append(text).Append("\n</待翻译>");
-            return Send(sb.ToString());
+            return Send(sb.ToString(), RenderSystem(sourceLang, targetLang));
         }
 
         public List<string> TranslateBatch(IList<string> texts, string sourceLang, string targetLang)
@@ -413,7 +404,7 @@ namespace CadTranslate.Core
             sb.Append("把下面的 JSON 字符串数组中的每一条 CAD 图纸文字翻译为 ").Append(PromptRenderer.LanguageName(targetLang)).Append("。\n");
             sb.Append("只返回一个长度相同的 JSON 字符串数组（例如 [\"译文1\",\"译文2\"]），不要任何解释或 Markdown 代码块，顺序与输入一一对应。\n");
             sb.Append("输入数组：\n").Append(Json.Serialize(texts.ToList()));
-            var content = Send(sb.ToString());
+            var content = Send(sb.ToString(), RenderSystem(sourceLang, targetLang));
             var arr = BatchJson.ParseStringArray(content, texts.Count);
             if (arr == null || arr.Count != texts.Count)
                 throw new TranslateException("模型返回的批量译文不是长度一致的 JSON 数组。返回片段：" + (content.Length > 200 ? content.Substring(0, 200) : content));
@@ -422,17 +413,17 @@ namespace CadTranslate.Core
 
         public string TestConnection()
         {
-            return Send("你好");
+            return Send("你好", RenderSystem(_settings.SourceLanguage, _settings.TargetLanguage));
         }
 
-        private string Send(string userContent)
+        private string Send(string userContent, string systemPrompt)
         {
             var body = new Dictionary<string, object>
             {
                 {"model", _cfg.Model},
                 {"max_tokens", 4096},
                 {"temperature", _cfg.Temperature},
-                {"system", SystemPrompt},
+                {"system", systemPrompt},
                 {"messages", new List<object>{ new Dictionary<string,object>{{"role","user"},{"content",userContent}} }}
             };
             var h = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -999,7 +990,9 @@ public class MyMemoryFreeClient : ITranslateClient
         public string Translate(string text, string sourceLang, string targetLang)
         {
             if (string.IsNullOrEmpty(text)) return text;
-            var sl = string.IsNullOrEmpty(sourceLang) || sourceLang == "auto" ? "en" : Languages.GoogleCode(sourceLang);
+            var sl = Languages.GoogleCode(sourceLang);
+            if (sl.Length == 0 || sl == "auto")
+                sl = Regex.IsMatch(text, @"[\u3041-\u3096\u30a1-\u30fa]") ? "ja" : TextFilter.ContainsChinese(text) ? "zh-CN" : "en";
             var tl = Languages.GoogleCode(targetLang);
             var url = BaseUrl + "?q=" + Uri.EscapeDataString(text) + "&langpair=" + Uri.EscapeDataString(sl + "|" + tl);
             if (!string.IsNullOrWhiteSpace(_cfg.ApiKey)) url += "&de=" + Uri.EscapeDataString(_cfg.ApiKey.Trim());

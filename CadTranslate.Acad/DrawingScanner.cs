@@ -254,7 +254,7 @@ namespace CadTranslate.Acad
             return TextKind.None;
         }
 
-        private static string GetDxfName(Entity ent)
+        public static string GetDxfName(Entity ent)
         {
             var p = ent as ProxyEntity;
             if (p != null)
@@ -481,52 +481,22 @@ namespace CadTranslate.Acad
         {
             _r.TianzhengFound++;
             var dxf = GetDxfName(ent);
-            string text = null;
-            try { text = TianzhengReader.TryManagedText(ent, dxf); } catch { }
-            if (string.IsNullOrEmpty(text))
-            {
-                // C++ native text exports accept only the exact TDbText/TDbMText class;
-                // never pass a custom leader/dimension pointer to them.
-                if (string.Equals(dxf, "TCH_TEXT", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(dxf, "TDBTEXT", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(dxf, "TCH_MTEXT", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(dxf, "TDBMTEXT", StringComparison.OrdinalIgnoreCase))
-                {
-                    try { text = TianzhengReader.TryNativeText(ent.UnmanagedObject, dxf == "TCH_MTEXT" || dxf == "TDBMTEXT"); } catch { }
-                }
-            }
-            if (string.IsNullOrEmpty(text))
+            var value = TianzhengReader.ReadText(ent, dxf);
+            if (value == null || string.IsNullOrWhiteSpace(value.Text))
             {
                 _r.TianzhengUnreadable++;
-                if (_r.Warnings.Count < 100) _r.Warnings.Add("无法读取天正文字（" + dxf + "，句柄 " + ent.Handle + "），已跳过并保留原对象。请在已加载对应天正组件的环境中重试。");
+                if (_r.Warnings.Count < 100) _r.Warnings.Add("无法安全读取天正文字（" + dxf + "，句柄 " + ent.Handle + "）：找不到支持的文字成员，原对象未修改。");
                 return;
             }
+            string text = value.Text;
             if (SkipByFilter(text, out _)) return;
             var seg = BaseSegment(kind == TextKind.TianzhengMText ? TextKind.TianzhengMText : TextKind.TianzhengText, ent, inBlock, blockName);
             seg.IsTianzheng = true;
             seg.TianzhengDxfName = dxf;
-            // 仅标记对象类型；回填方式统一由 KeepOriginal 决定，不再维护独立天正模式。
+            seg.TianzhengText = value;
             seg.TargetKind = "tianzheng";
             seg.Source = text.Replace("\r\n", "\n").Replace('\r', '\n');
-            // 读取插入点等信息（托管包装）
-            try
-            {
-                dynamic dw = ent.AcadObject;
-                try { seg.Height = Convert.ToDouble(dw.Height); } catch { }
-                try { seg.WidthFactor = Convert.ToDouble(dw.WidthFactor); } catch { }
-                try { seg.Rotation = Convert.ToDouble(dw.Rotation); } catch { }
-                try
-                {
-                    object ip = dw.InsertionPoint;
-                    if (ip is double[])
-                    {
-                        var arr = (double[])ip;
-                        if (arr.Length >= 2) { seg.InsertX = arr[0]; seg.InsertY = arr[1]; seg.InsertZ = arr.Length > 2 ? arr[2] : 0; }
-                    }
-                }
-                catch { }
-            }
-            catch { }
+            TianzhengReader.TryPopulateOverlayGeometry(ent, seg);
             _r.Segments.Add(seg);
         }
 

@@ -1,15 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
-using System.Windows.Forms;
 using Application = Autodesk.AutoCAD.ApplicationServices.Application;
-using AcadException = Autodesk.AutoCAD.Runtime.Exception;
 using Exception = System.Exception;
 using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
-using Autodesk.AutoCAD.Geometry;
 using Autodesk.AutoCAD.Runtime;
 using CadTranslate.Core;
 
@@ -27,16 +23,16 @@ namespace CadTranslate.Acad
     {
         public const string Group = "CadTranslate";
 
-        [CommandMethod(Group, "TRANS", CommandFlags.Session)]
+        [CommandMethod(Group, "TRANS", CommandFlags.Session | CommandFlags.UsePickSet)]
         public static void Trans()
         {
-            RunInteractive("select");
+            RunInteractive(selectObjects: true);
         }
 
         [CommandMethod(Group, "TRANSALL", CommandFlags.Session)]
         public static void TransAll()
         {
-            RunInteractive("all");
+            RunInteractive(selectObjects: false);
         }
 
         [CommandMethod(Group, "TRANSGUI", CommandFlags.Session)]
@@ -80,134 +76,53 @@ namespace CadTranslate.Acad
             }
         }
 
-        private static void RunInteractive(string mode)
+        private static void RunInteractive(bool selectObjects)
         {
             EnsureInit();
             var doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null) return;
             var ed = doc.Editor;
             var settings = PluginState.Settings;
-
-            // 多模型场景优先：即使当前默认服务没有 Key，只要有两个有效服务，也允许选中文本后进入结果选择器。
-            if (mode == "select" && settings != null && settings.Services != null)
+            var service = FindActiveService(settings);
+            if (service == null)
             {
-                var validServices = settings.Services.Where(IsServiceUsable).ToList();
-                if (validServices.Count >= 2)
-                {
-                    var multiSelection = TranslationExecutor.PromptSelection(ed);
-                    if (multiSelection == null || multiSelection.Count == 0) { ed.WriteMessage("\n未选择对象，已取消。"); return; }
-                    try
-                    {
-                        var multiIds = ToIds(multiSelection).ToList();
-                        var texts = CollectSelectionTexts(doc, multiIds);
-                        if (texts.Count > 0)
-                        {
-                            UI.TranslateForm.OpenMultiModelDialogForSelection(multiIds, texts, validServices, doc);
-                            return;
-                        }
-                        ed.WriteMessage("\n所选对象中没有可翻译文字。");
-                        return;
-                    }
-                    catch (Exception ex) { ed.WriteMessage("\n多模型结果窗口打开失败：" + ex.Message); return; }
-                }
-            }
-
-            var svc = FindActiveService(settings);
-            if (svc == null)
-            {
-                ed.WriteMessage("\n还没有可用的翻译服务，请先运行 TRANSGUI 添加并选择一个翻译服务（填写 API 地址和密钥）。");
-                try
-                {
-                    UI.TranslateForm.ShowSingleton(Application.MainWindow.Handle);
-                }
-                catch { }
+                ed.WriteMessage("\n还没有可用的翻译服务，请先运行 TRANSGUI 添加并选择一个翻译服务。");
+                try { UI.TranslateForm.ShowSingleton(Application.MainWindow.Handle); } catch { }
                 return;
             }
-
-            SelectionSet sel = null;
-            if (mode == "select")
+            HashSet<ObjectId> selectionIds = null;
+            if (selectObjects)
             {
-                sel = TranslationExecutor.PromptSelection(ed);
-                if (sel == null || sel.Count == 0)
+                var selection = TranslationExecutor.PromptSelection(ed);
+                if (selection == null || selection.Count == 0) { ed.WriteMessage("\n未选择对象，已取消。"); return; }
+                selectionIds = new HashSet<ObjectId>(selection.GetObjectIds());
+                var services = settings.Services.Where(IsServiceUsable).ToList();
+                if (services.Count >= 2)
                 {
-                    ed.WriteMessage("\n未选择对象，已取消。");
+                    try { UI.TranslateForm.OpenMultiModelDialogForSelection(selectionIds, services, doc); }
+                    catch (Exception ex) { ed.WriteMessage("\n多模型结果窗口打开失败：" + ex.Message); }
                     return;
                 }
             }
 
-            var ctx = new EngineContext
-            {
-                Settings = settings,
-                Service = svc,
-                Cache = PluginState.Cache,
-                Collect = BuildCollectOptions(settings),
-            };
-            ctx.Collect.IncludeBlockDefinitions = settings.TranslateBlockDefinitions;
-            ctx.Collect.IncludeAttributes = settings.TranslateAttributes;
-            ctx.Collect.IncludeMText = settings.TranslateMText;
-            ctx.Collect.IncludeDimensionText = settings.TranslateDimensionText;
-            ctx.Collect.IncludeLeaderText = settings.TranslateLeaderText;
-            var exec = new TranslationExecutor(doc, ctx);
-
-            // 按 Esc 取消：翻译期间启用低级键盘钩子
+            var context = new EngineContext { Settings = settings, Service = service, Cache = PluginState.Cache, Collect = BuildCollectOptions(settings) };
+            var executor = new TranslationExecutor(doc, context);
             CancelWatcher.Start(ed);
             try
             {
                 ed.WriteMessage("\n[翻译] 正在处理，如要中止可按 Esc …");
-                var result = exec.RunFromIds(sel != null ? ToIds(sel) : null, settings, svc, () => CancelWatcher.IsCancelled, msg => ed.WriteMessage("\n  " + msg), null);
-                if (result.Cancelled)
-                    ed.WriteMessage("\n[翻译] 已取消（已完成的译文会回填）。");
+                var result = executor.RunFromIds(selectionIds, settings, service, () => CancelWatcher.IsCancelled, msg => ed.WriteMessage("\n  " + msg), null);
+                if (result.Cancelled) ed.WriteMessage("\n[翻译] 已取消（已完成的译文会回填）。");
                 ed.WriteMessage("\n[翻译] 完成：" + result.Summary());
-                foreach (var e in result.Errors.Take(20)) ed.WriteMessage("\n  ! " + e);
-                foreach (var w in result.Warnings.Take(10)) ed.WriteMessage("\n  - " + w);
-                if (result.Applied > 0)
-                {
-                    try { doc.SendStringToExecute("_.REGENALL ", true, false, false); } catch { }
-                }
+                foreach (var error in result.Errors.Take(20)) ed.WriteMessage("\n  ! " + error);
+                foreach (var warning in result.Warnings.Take(10)) ed.WriteMessage("\n  - " + warning);
+                if (result.Applied > 0) { try { doc.SendStringToExecute("_.REGENALL ", true, false, false); } catch { } }
                 PluginState.LastMessage = result.Summary();
             }
-            catch (Exception ex)
-            {
-                ed.WriteMessage("\n[翻译] 出错：" + ex.Message);
-            }
-            finally
-            {
-                CancelWatcher.Stop();
-            }
+            catch (Exception ex) { ed.WriteMessage("\n[翻译] 出错：" + ex.Message); }
+            finally { CancelWatcher.Stop(); }
         }
 
-        private static HashSet<ObjectId> ToIds(SelectionSet ss)
-        {
-            var ids = new HashSet<ObjectId>();
-            if (ss == null) return ids;
-            foreach (SelectedObject so in ss) ids.Add(so.ObjectId);
-            return ids;
-        }
-
-        private static List<string> CollectSelectionTexts(Document doc, List<ObjectId> ids)
-        {
-            var result = new List<string>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            using (var tr = doc.Database.TransactionManager.StartTransaction())
-            {
-                foreach (var id in ids)
-                {
-                    Entity ent = null;
-                    try { ent = tr.GetObject(id, OpenMode.ForRead) as Entity; } catch { }
-                    if (ent == null) continue;
-                    string text = null;
-                    var dt = ent as DBText; if (dt != null) text = dt.TextString;
-                    var mt = ent as MText; if (text == null && mt != null) text = mt.Text;
-                    var ar = ent as AttributeReference; if (text == null && ar != null) text = ar.TextString;
-                    var dm = ent as Dimension; if (text == null && dm != null) text = dm.DimensionText;
-                    var ml = ent as MLeader;
-                    if (text == null && ml != null) { try { if (ml.MText != null) text = ml.MText.Text; } catch { } }
-                    if (!string.IsNullOrWhiteSpace(text) && seen.Add(text)) result.Add(text);
-                }
-                tr.Commit();
-            }
-            return result;
-        }
         public static ServiceConfig FindActiveService(AppSettings settings)
         {
             if (settings == null || settings.Services == null || settings.Services.Count == 0) return null;

@@ -3,12 +3,18 @@ CadTranslate mock translation API (OpenAI-compatible + DeepL + custom echo) for 
 Run: python mock_server.py 18080
 Endpoints:
   GET  /v1/models
+  GET  /mymemory/get            (MyMemory; checks the source and target codes)
   POST /v1/chat/completions   (OpenAI chat; detects JSON array input for batch; 'PING' for test)
+  POST /v1/messages           (Anthropic Messages)
   POST /deepl/v2/translate    (DeepL-like: {"translations":[{"text":...}]})
   POST /echo                  (custom template: {"text":..., "target":...} -> {"data":{"result":...}})
 """
-import json, sys, time, random
+import json, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+CAMERA_ZH = "带云台的网络摄像机"
+CAMERA_EN = "Network camera with pan/tilt"
 
 # 词典式的“翻译”：给每个英文词加中文前缀，保持 JSON 结构与 [[N]] 标记，足以验证流程
 def fake_translate(text):
@@ -32,6 +38,24 @@ def fake_translate(text):
     flush()
     return "".join(out)
 
+def chat_translation(user, system, model):
+    array_marker = "Input array:\n" if "Input array:\n" in user else "输入数组：\n"
+    request = user.partition(array_marker)[2]
+    english = "英语" in system and "英语" in user and model != "mock-echo"
+
+    def translate(text):
+        return CAMERA_EN if text == CAMERA_ZH and english else fake_translate(text)
+
+    if request:
+        return json.dumps([translate(text) for text in json.loads(request)], ensure_ascii=False)
+    if "Text:\n" in user:
+        text = user.split("Text:\n", 1)[1].strip("\n")
+    elif "<待翻译>" in user:
+        text = user.split("<待翻译>", 1)[1].replace("</待翻译>", "").strip("\n")
+    else:
+        text = user.strip()
+    return translate(text)
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
@@ -52,6 +76,14 @@ class H(BaseHTTPRequestHandler):
         if self.path.startswith("/custom/models"):
             self._send(200, {"models": [{"name": "custom-alpha"}, {"id": "custom-beta"}]})
             return
+        url = urlsplit(self.path)
+        if url.path == "/mymemory/get":
+            params = parse_qs(url.query)
+            if params.get("q") == [CAMERA_ZH] and params.get("langpair") == ["zh-CN|en"]:
+                self._send(200, {"responseStatus": 200, "responseData": {"translatedText": CAMERA_EN}})
+            else:
+                self._send(200, {"responseStatus": 400, "responseDetails": "Unexpected q or langpair"})
+            return
         self._send(404, {"error": {"message": "not found"}})
     def do_POST(self):
         n = int(self.headers.get("Content-Length", "0"))
@@ -60,27 +92,14 @@ class H(BaseHTTPRequestHandler):
             body = json.loads(raw.decode("utf-8")) if raw else {}
         except Exception:
             body = {}
-        if self.path.startswith("/v1/chat/completions"):
+        if self.path in ("/v1/chat/completions", "/v1/messages"):
             msgs = body.get("messages", [])
             user = msgs[-1]["content"] if msgs else ""
-            # 模拟批处理请求：提示词中带有 JSON 数组输入
-            if ("Input array" in user or "输入数组" in user) and "[" in user:
-                idx = user.rfind("[")
-                arr_text = user[idx:]
-                try:
-                    arr = json.loads(arr_text)
-                    res = [fake_translate(x) for x in arr]
-                    content = json.dumps(res, ensure_ascii=False)
-                except Exception as e:
-                    content = "无法解析输入数组: " + str(e)
-            else:
-                # 单条：优先取 Text: 段
-                if "Text:\n" in user:
-                    content = fake_translate(user.split("Text:\n", 1)[1].strip("\n"))
-                elif "<待翻译>" in user:
-                    content = fake_translate(user.split("<待翻译>", 1)[1].replace("</待翻译>", "").strip("\n"))
-                else:
-                    content = fake_translate(user.strip())
+            system = body.get("system", next((m["content"] for m in msgs if m["role"] == "system"), ""))
+            content = chat_translation(user, system, body.get("model"))
+            if self.path == "/v1/messages":
+                self._send(200, {"content": [{"type": "text", "text": content}]})
+                return
             self._send(200, {"id": "chatcmpl-mock", "object": "chat.completion",
                              "choices": [{"index": 0, "message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
                              "usage": {"prompt_tokens": 10, "completion_tokens": 10, "total_tokens": 20},

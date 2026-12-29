@@ -26,6 +26,7 @@ namespace CadTranslate.Acad.UI
         private readonly ComboBox _cmbSourcePick;
         private readonly TextBox _txtSource;
         private readonly ComboBox _cmbTarget;
+        private readonly List<string> _targetCodes = new List<string> { "zh-CN", "zh-TW", "en", "ja", "ko", "de", "fr", "ru" };
         private readonly Label _lblStatus;
 
         private bool _suppressSourceChange;
@@ -36,7 +37,7 @@ namespace CadTranslate.Acad.UI
         /// <summary>该译文对应的原文（用于回填时匹配对象）。空表示对第 1 条原文。</summary>
         public string SelectedSource { get; private set; }
         public bool KeepOriginal { get { return _chkKeepOriginal.Checked; } }
-        public string TargetLanguage { get { return Convert.ToString(_cmbTarget.SelectedItem) ?? _settings.TargetLanguage; } }
+        public string TargetLanguage { get { return _cmbTarget.SelectedIndex < 0 ? _settings.TargetLanguage : _targetCodes[_cmbTarget.SelectedIndex]; } }
 
         public MultiModelForm(AppSettings settings, List<ServiceConfig> services, List<string> sources)
         {
@@ -46,6 +47,7 @@ namespace CadTranslate.Acad.UI
 
             Text = "多模型翻译 · 选择一个译文（回车/空格采用）";
             Width = 960; Height = 640;
+            MinimumSize = new Size(680, 460);
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Microsoft YaHei UI", 9.5f);
             MinimizeBox = false;
@@ -68,22 +70,36 @@ namespace CadTranslate.Acad.UI
             Controls.Add(top);
 
             var lineTop = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1 };
-            lineTop.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 58));
+            lineTop.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             lineTop.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-            lineTop.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 74));
-            lineTop.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 116));
-            lineTop.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 98));
-            lineTop.Controls.Add(new Label { Text = "原文", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 0);
-            _cmbSourcePick = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
+            lineTop.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            lineTop.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            lineTop.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            lineTop.Controls.Add(new Label { Text = "原文", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
+            _cmbSourcePick = new ComboBox { Anchor = AnchorStyles.Left | AnchorStyles.Right, DropDownStyle = ComboBoxStyle.DropDownList };
             lineTop.Controls.Add(_cmbSourcePick, 1, 0);
-            lineTop.Controls.Add(new Label { Text = "目标语言", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 2, 0);
-            _cmbTarget = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
-            foreach (var c in new[] { "zh-CN", "zh-TW", "en", "ja", "ko", "de", "fr", "ru" }) _cmbTarget.Items.Add(c);
-            if (!string.IsNullOrEmpty(settings.TargetLanguage) && !_cmbTarget.Items.Contains(settings.TargetLanguage))
-                _cmbTarget.Items.Add(settings.TargetLanguage);
-            _cmbTarget.SelectedItem = string.IsNullOrEmpty(settings.TargetLanguage) ? "zh-CN" : settings.TargetLanguage;
+            lineTop.Controls.Add(new Label { Text = "目标语言", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(10, 0, 3, 0) }, 2, 0);
+            _cmbTarget = new ComboBox { Width = 144, Anchor = AnchorStyles.Left, DropDownStyle = ComboBoxStyle.DropDownList };
+            var targetCode = string.IsNullOrEmpty(settings.TargetLanguage) ? "zh-CN" : settings.TargetLanguage;
+            var targetName = Languages.NameOf(targetCode);
+            int targetIndex = _targetCodes.FindIndex(code => Languages.NameOf(code) == targetName);
+            if (targetIndex == -1)
+            {
+                targetIndex = _targetCodes.Count;
+                _targetCodes.Add(targetCode);
+            }
+            else
+            {
+                _targetCodes[targetIndex] = targetCode;
+            }
+            foreach (var code in _targetCodes)
+            {
+                var name = Languages.NameOf(code);
+                _cmbTarget.Items.Add(name == code ? "自定义语言" : name);
+            }
+            _cmbTarget.SelectedIndex = targetIndex;
             lineTop.Controls.Add(_cmbTarget, 3, 0);
-            _btnRun = new Button { Text = "重新翻译", Dock = DockStyle.Fill, Margin = new Padding(6, 1, 0, 1) };
+            _btnRun = new Button { Text = "重新翻译", AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Anchor = AnchorStyles.Left, Margin = new Padding(6, 0, 0, 0), Padding = new Padding(8, 0, 8, 0) };
             lineTop.Controls.Add(_btnRun, 4, 0);
             top.Controls.Add(lineTop, 0, 0);
 
@@ -116,6 +132,7 @@ namespace CadTranslate.Acad.UI
                 _svcList.Items.Add(item, true);
             }
             left.Controls.Add(_svcList);
+            _svcList.BringToFront();
 
             // ===== 右侧：结果 =====
             // 注意：Dock=Fill 的控件必须在 z-order 最前（index 0），否则会把 Top/Left 挤成 0 尺寸
@@ -137,10 +154,11 @@ namespace CadTranslate.Acad.UI
             };
             _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "模型/服务", FillWeight = 24 });
             _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "译文", FillWeight = 62 });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "状态", FillWeight = 14 });
+            _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "状态", MinimumWidth = 96, FillWeight = 14 });
             _grid.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { e.Handled = true; e.SuppressKeyPress = true; AcceptSelected(); } };
             _grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) AcceptSelected(); };
             right.Controls.Add(_grid);
+            _grid.BringToFront();
 
             // ===== 底部 =====
             var bottom = new Panel { Dock = DockStyle.Bottom, Height = 50, Padding = new Padding(10, 6, 10, 6) };
@@ -235,7 +253,14 @@ namespace CadTranslate.Acad.UI
             if (services.Count == 0) { _lblStatus.Text = "请至少勾选一个模型/服务。"; return; }
             var text = _txtSource.Text;
             if (string.IsNullOrWhiteSpace(text)) { _lblStatus.Text = "原文为空。"; return; }
-            var target = Convert.ToString(_cmbTarget.SelectedItem) ?? _settings.TargetLanguage;
+            var source = _settings.SourceLanguage;
+            var target = TargetLanguage;
+            var sourceCode = Languages.GoogleCode(source);
+            var targetCode = Languages.GoogleCode(target);
+            // 对汉字原文检测明显的跨语言复读，保留可能本就无需翻译的字母编号和专名。
+            var expectDifferentText = sourceCode != targetCode && TextFilter.ContainsChinese(text)
+                && !targetCode.StartsWith("zh", StringComparison.Ordinal) && targetCode != "ja";
+            var trimmedSource = text.Trim();
 
             _cts = new CancellationTokenSource();
             var token = _cts.Token;
@@ -258,7 +283,7 @@ namespace CadTranslate.Acad.UI
                     try
                     {
                         var client = ClientFactory.Create(svcLocal, _settings);
-                        result = client.Translate(text, _settings.SourceLanguage, target);
+                        result = client.Translate(text, source, target);
                         if (result != null) result = result.Trim();
                     }
                     catch (Exception ex) { error = ex.Message; }
@@ -276,6 +301,13 @@ namespace CadTranslate.Acad.UI
                                 row.DefaultCellStyle.ForeColor = Color.Firebrick;
                                 row.Cells[1].ToolTipText = error ?? "空结果";
                             }
+                            else if (expectDifferentText && string.Equals(result, trimmedSource, StringComparison.Ordinal))
+                            {
+                                row.Cells[1].Value = result;
+                                row.Cells[2].Value = "原文未译";
+                                row.DefaultCellStyle.ForeColor = Color.Firebrick;
+                                row.Cells[1].ToolTipText = "服务返回了原文。请重新翻译或选择其他服务的译文。";
+                            }
                             else
                             {
                                 row.Cells[1].Value = result;
@@ -286,16 +318,17 @@ namespace CadTranslate.Acad.UI
                             if (pending <= 0)
                             {
                                 _btnRun.Enabled = true;
-                                _lblStatus.Text = "翻译完成，选中一行按 回车 / 空格 采用。";
-                                // 默认把光标放到第一行有译文的结果上，直接回车即可
-                                foreach (DataGridViewRow r in _grid.Rows)
+                                var first = _grid.Rows.Cast<DataGridViewRow>().FirstOrDefault(r => r.Tag != null);
+                                if (first == null)
                                 {
-                                    if (Convert.ToString(r.Cells[1].Value ?? "").Length > 0)
-                                    {
-                                        r.Selected = true;
-                                        _grid.CurrentCell = r.Cells[1];
-                                        break;
-                                    }
+                                    _grid.CurrentCell = null;
+                                    _lblStatus.Text = "没有可采用的译文，请查看各行状态。";
+                                }
+                                else
+                                {
+                                    _grid.CurrentCell = first.Cells[1];
+                                    first.Selected = true;
+                                    _lblStatus.Text = "选中译文后按 回车 / 空格 采用。";
                                 }
                                 try { _grid.Focus(); } catch { }
                             }
@@ -314,7 +347,7 @@ namespace CadTranslate.Acad.UI
             if (row == null) { _lblStatus.Text = "请先选中一行译文。"; return; }
             var tr = Convert.ToString(row.Cells[1].Value ?? "");
             if (Convert.ToString(row.Cells[2].Value) != "完成" || string.IsNullOrWhiteSpace(tr) || !string.Equals(row.Tag as string, _txtSource.Text, StringComparison.Ordinal))
-            { _lblStatus.Text = "该行没有当前原文的有效译文，请等待翻译完成。"; return; }
+            { _lblStatus.Text = "该行没有可采用的译文，请选择状态为「完成」的结果。"; return; }
             SelectedTranslation = tr;
             SelectedSource = (string)row.Tag;
             DialogResult = DialogResult.OK;

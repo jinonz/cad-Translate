@@ -28,6 +28,7 @@ namespace CadTranslate.Acad
         public string OwnerBlockName;
         public bool IsTianzheng;
         public string TianzhengDxfName;
+        public TianzhengTextValue TianzhengText;
         public double InsertX, InsertY, InsertZ; // WCS 位置（天正叠加模式用）
         public double Height;
         public double WidthFactor = 1.0;

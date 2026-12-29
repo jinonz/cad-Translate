@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using Application = Autodesk.AutoCAD.ApplicationServices.Core.Application;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.Geometry;
 using Autodesk.AutoCAD.Runtime;
@@ -17,6 +18,33 @@ public class CadLayoutTests
 {
     private static readonly List<string> Results = new List<string>();
     private static int failures;
+    private static ObjectId selectedTextId;
+    private static ObjectId unselectedTextId;
+
+    [CommandMethod("CADTRANSLATE_PREPARE_TRANS")]
+    public static void PrepareTrans()
+    {
+        var doc = Application.DocumentManager.MdiActiveDocument;
+        var settings = new AppSettings { KeepOriginal = false, SkipChinese = false, SkipNumeric = false };
+        settings.Services.Add(new ServiceConfig { Type = ProviderTypes.GoogleFree, Enabled = true });
+        settings.Glossary.Add(new DictionaryEntry { Source = "TEST SELECTED", Target = "SELECTED TRANSLATED" });
+        settings.Glossary.Add(new DictionaryEntry { Source = "TEST UNSELECTED", Target = "UNSELECTED TRANSLATED" });
+        PluginState.Settings = settings;
+        PluginState.Loaded = true;
+
+        using (var tr = doc.Database.TransactionManager.StartTransaction())
+        {
+            var model = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(doc.Database), OpenMode.ForWrite);
+            var selected = new DBText { TextString = "TEST SELECTED", Height = 2.5 };
+            selectedTextId = model.AppendEntity(selected);
+            tr.AddNewlyCreatedDBObject(selected, true);
+            var unselected = new DBText { TextString = "TEST UNSELECTED", Height = 2.5 };
+            unselectedTextId = model.AppendEntity(unselected);
+            tr.AddNewlyCreatedDBObject(unselected, true);
+            tr.Commit();
+        }
+        doc.Editor.SetImpliedSelection(new[] { selectedTextId });
+    }
 
     private static void Check(string name, bool condition)
     {
@@ -41,6 +69,17 @@ public class CadLayoutTests
             {
                 try { TestTianzhengDxfClassification(); }
                 catch (Exception ex) { failures++; Results.Add("FAIL tianzheng-dxf-classification: " + ex); }
+            }
+        }
+        try { TestSelectionApplyAllTargets(); }
+        catch (Exception ex) { failures++; Results.Add("FAIL selection-apply-all-targets: " + ex); }
+        if (!selectedTextId.IsNull)
+        {
+            var db = Application.DocumentManager.MdiActiveDocument.Database;
+            using (var tr = db.TransactionManager.StartTransaction())
+            {
+                Check("trans-command-translates-preselected-text", ((DBText)tr.GetObject(selectedTextId, OpenMode.ForRead)).TextString == "SELECTED TRANSLATED");
+                Check("trans-command-keeps-unselected-text", ((DBText)tr.GetObject(unselectedTextId, OpenMode.ForRead)).TextString == "TEST UNSELECTED");
             }
         }
         Results.Add("CAD layout failures=" + failures);
@@ -138,6 +177,49 @@ public class CadLayoutTests
             dimension.RecomputeDimensionBlock(true);
             Check("dimension-" + layout, dimension.DimensionText == "SOURCE" + settings.KeptTranslationDimensionSeparator + "TARGET");
             tr.Commit();
+        }
+    }
+
+    private static void TestSelectionApplyAllTargets()
+    {
+        var settings = new AppSettings { KeepOriginal = false, SkipChinese = false, SkipNumeric = false };
+        using (var db = new Database(true, true))
+        using (var tr = db.TransactionManager.StartTransaction())
+        {
+            var model = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(db), OpenMode.ForWrite);
+            foreach (string content in new[] { " FIRST ", "SECOND", "THIRD" })
+            {
+                var text = new DBText();
+                text.SetDatabaseDefaults(db);
+                text.TextString = content;
+                text.Height = 2.5;
+                text.Position = new Point3d(model.Cast<ObjectId>().Count() * 10, 0, 0);
+                model.AppendEntity(text);
+                tr.AddNewlyCreatedDBObject(text, true);
+            }
+            tr.Commit();
+
+            var diagnostics = new List<string>();
+            var ids = model.Cast<ObjectId>().ToList();
+            var targets = SelectionTextAccess.CollectTargets(db, ids, diagnostics);
+            Check("selection-collect-all", targets.Count == 3 && SelectionTextAccess.UniqueTexts(targets).Count == 3);
+            int changed = SelectionTextAccess.ApplyMatching(db, targets, "FIRST",
+                "FIRST TRANSLATED", settings, false, diagnostics);
+            Check("selection-apply-matching-source", changed == 1);
+            var updatedTargets = SelectionTextAccess.CollectTargets(db, ids, diagnostics);
+            Check("selection-writeback-matching-source", updatedTargets.Select(t => t.Text)
+                .SequenceEqual(new[] { "FIRST TRANSLATED", "SECOND", "THIRD" }));
+            Check("selection-skip-stale-source", SelectionTextAccess.ApplyMatching(db, targets, "FIRST",
+                "STALE TRANSLATION", settings, false, diagnostics) == 0);
+
+            changed = SelectionTextAccess.ApplyMatching(db, updatedTargets, null,
+                "TRANSLATED", settings, false, diagnostics);
+            Check("selection-apply-all", changed == 3);
+            using (var verify = db.TransactionManager.StartTransaction())
+            {
+                Check("selection-writeback-all", model.Cast<ObjectId>().Select(id => ((DBText)verify.GetObject(id, OpenMode.ForRead)).TextString).All(text => text == "TRANSLATED"));
+                verify.Commit();
+            }
         }
     }
 

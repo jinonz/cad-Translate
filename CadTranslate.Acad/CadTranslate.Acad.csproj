@@ -62,6 +62,7 @@
     <Compile Include="Commands.cs" />
     <Compile Include="DrawingScanner.cs" />
     <Compile Include="TextSegment.cs" />
+    <Compile Include="SelectionTextAccess.cs" />
     <Compile Include="Tianzheng.cs" />
     <Compile Include="TranslationExecutor.cs" />
     <Compile Include="Dialogs.cs" />
