@@ -19,6 +19,7 @@ public class CadLayoutTests
     private static readonly List<string> Results = new List<string>();
     private static int failures;
     private static ObjectId selectedTextId;
+    private static ObjectId secondSelectedTextId;
     private static ObjectId unselectedTextId;
 
     [CommandMethod("CADTRANSLATE_PREPARE_TRANS")]
@@ -38,12 +39,16 @@ public class CadLayoutTests
             var selected = new DBText { TextString = "TEST SELECTED", Height = 2.5 };
             selectedTextId = model.AppendEntity(selected);
             tr.AddNewlyCreatedDBObject(selected, true);
+        var secondSelected = new DBText { TextString = "TEST SECOND SELECTED", Height = 2.5 };
+        secondSelectedTextId = model.AppendEntity(secondSelected);
+        tr.AddNewlyCreatedDBObject(secondSelected, true);
             var unselected = new DBText { TextString = "TEST UNSELECTED", Height = 2.5 };
             unselectedTextId = model.AppendEntity(unselected);
             tr.AddNewlyCreatedDBObject(unselected, true);
             tr.Commit();
         }
-        doc.Editor.SetImpliedSelection(new[] { selectedTextId });
+        settings.Glossary.Add(new DictionaryEntry { Source = "TEST SECOND SELECTED", Target = "SECOND TRANSLATED" });
+        doc.Editor.SetImpliedSelection(new[] { selectedTextId, secondSelectedTextId });
     }
 
     private static void Check(string name, bool condition)
@@ -79,6 +84,7 @@ public class CadLayoutTests
             using (var tr = db.TransactionManager.StartTransaction())
             {
                 Check("trans-command-translates-preselected-text", ((DBText)tr.GetObject(selectedTextId, OpenMode.ForRead)).TextString == "SELECTED TRANSLATED");
+                Check("trans-command-translates-multiple-preselected-texts", ((DBText)tr.GetObject(secondSelectedTextId, OpenMode.ForRead)).TextString == "SECOND TRANSLATED");
                 Check("trans-command-keeps-unselected-text", ((DBText)tr.GetObject(unselectedTextId, OpenMode.ForRead)).TextString == "TEST UNSELECTED");
             }
         }
@@ -189,13 +195,15 @@ public class CadLayoutTests
             var model = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(db), OpenMode.ForWrite);
             foreach (string content in new[] { " FIRST ", "SECOND", "THIRD" })
             {
-                var text = new DBText();
-                text.SetDatabaseDefaults(db);
-                text.TextString = content;
-                text.Height = 2.5;
-                text.Position = new Point3d(model.Cast<ObjectId>().Count() * 10, 0, 0);
-                model.AppendEntity(text);
-                tr.AddNewlyCreatedDBObject(text, true);
+                using (var text = new DBText())
+                {
+                    text.SetDatabaseDefaults(db);
+                    text.TextString = content;
+                    text.Height = 2.5;
+                    text.Position = new Point3d(model.Cast<ObjectId>().Count() * 10, 0, 0);
+                    model.AppendEntity(text);
+                    tr.AddNewlyCreatedDBObject(text, true);
+                }
             }
             tr.Commit();
 
@@ -212,12 +220,21 @@ public class CadLayoutTests
             Check("selection-skip-stale-source", SelectionTextAccess.ApplyMatching(db, targets, "FIRST",
                 "STALE TRANSLATION", settings, false, diagnostics) == 0);
 
-            changed = SelectionTextAccess.ApplyMatching(db, updatedTargets, null,
-                "TRANSLATED", settings, false, diagnostics);
-            Check("selection-apply-all", changed == 3);
+            var translations = new Dictionary<string, string>
+            {
+                { "FIRST TRANSLATED", "FINAL FIRST" },
+                { "SECOND", "FINAL SECOND" },
+                { "THIRD", "FINAL THIRD" },
+            };
+            changed = SelectionTextAccess.ApplyTranslations(db, updatedTargets, translations,
+                settings, false, diagnostics);
+            Check("selection-apply-distinct-translations", changed == 3);
             using (var verify = db.TransactionManager.StartTransaction())
             {
-                Check("selection-writeback-all", model.Cast<ObjectId>().Select(id => ((DBText)verify.GetObject(id, OpenMode.ForRead)).TextString).All(text => text == "TRANSLATED"));
+                var actualTexts = model.Cast<ObjectId>()
+                    .Select(id => ((DBText)verify.GetObject(id, OpenMode.ForRead)).TextString).ToList();
+                Check("selection-writeback-matches-each-source", actualTexts.SequenceEqual(
+                    new[] { "FINAL FIRST", "FINAL SECOND", "FINAL THIRD" }));
                 verify.Commit();
             }
         }

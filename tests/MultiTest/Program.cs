@@ -39,6 +39,18 @@ static class Program
         return false;
     }
 
+    static bool WaitForAcceptedBatch(MultiModelForm form)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (DateTime.UtcNow < deadline)
+        {
+            Application.DoEvents();
+            if (form.IsDisposed || form.SelectedTranslations != null) return true;
+            Thread.Sleep(20);
+        }
+        return false;
+    }
+
     [STAThread]
     static void Main()
     {
@@ -88,6 +100,28 @@ static class Program
             Accept(form);
             Check("accepted-correct-source", form.SelectedSource == "FIRST" && form.SelectedTranslation == "译[FIRST]" && form.DialogResult == DialogResult.OK);
         }
+        using (var form = new MultiModelForm(settings, services, new List<string> { "FIRST", "SECOND", "THIRD" }))
+        {
+            form.Show();
+            var grid = Field<DataGridView>(form, "_grid");
+            var applyAll = Field<Button>(form, "_btnApplyAll");
+            Check("multimodel-apply-all-waits-for-preview", !applyAll.Enabled);
+            Check("multimodel-apply-all-preview-complete", WaitForResults(grid));
+            Check("multimodel-apply-all-preview-enabled", applyAll.Enabled);
+            grid.CurrentCell = grid.Rows[0].Cells[1];
+            grid.Rows[0].Selected = true;
+            applyAll.PerformClick();
+            Check("multimodel-apply-all-completes", WaitForAcceptedBatch(form));
+            Check("multimodel-apply-all-keeps-each-source", form.SelectedTranslations != null &&
+                form.SelectedTranslations.Count == 3 &&
+                form.SelectedTranslations.ContainsKey("FIRST") &&
+                form.SelectedTranslations.ContainsKey("SECOND") &&
+                form.SelectedTranslations.ContainsKey("THIRD"));
+            if (form.SelectedTranslations != null)
+                Check("multimodel-apply-all-translates-each-source", form.SelectedTranslations["FIRST"] == "译[FIRST]" &&
+                    form.SelectedTranslations["SECOND"] == "译[SECOND]" &&
+                    form.SelectedTranslations["THIRD"] == "译[THIRD]");
+        }
         using (var form = new MultiModelForm(settings, services, new List<string> { "CLOSE" }))
         {
             form.Show();
@@ -119,6 +153,20 @@ static class Program
             list.SetItemChecked(1, false);
             run.PerformClick();
             Check("no-usable-results", WaitForResults(grid, "原文未译") && grid.CurrentRow == null && status.Text.Contains("没有可采用"));
+
+            using (var untranslatedBatch = new MultiModelForm(settings, services,
+                new List<string> { "带云台的网络摄像机", "另一条中文原文" }))
+            {
+                var batchGrid = Field<DataGridView>(untranslatedBatch, "_grid");
+                var batchButton = Field<Button>(untranslatedBatch, "_btnApplyAll");
+                var previewRow = batchGrid.Rows.Add("Mock service", "带云台的网络摄像机", "原文未译");
+                batchGrid.Rows[previewRow].Selected = true;
+                batchGrid.CurrentCell = batchGrid.Rows[previewRow].Cells[1];
+                typeof(MultiModelForm).GetMethod("UpdateApplyAllButton", BindingFlags.NonPublic | BindingFlags.Instance)
+                    .Invoke(untranslatedBatch, null);
+                Check("untranslated-preview-cannot-start-batch", !batchButton.Enabled);
+                Check("identical-batch-result-is-excluded", TranslationEngine.IsSuspectTranslation("同语种原文", "同语种原文"));
+            }
 
             using (var largerFont = new System.Drawing.Font(form.Font.FontFamily, 14))
             {

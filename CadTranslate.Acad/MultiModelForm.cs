@@ -11,7 +11,7 @@ namespace CadTranslate.Acad.UI
 {
     /// <summary>
     /// 多模型翻译选择窗口：同一段文字用多个模型/服务各翻一遍，结果按模型列出。
-    /// 选中一行后按 回车 或 空格（或双击 / “采用”）即把该译文写回图纸。
+    /// 选中一行后可采用当前译文，也可用该服务翻译整个选区。
     /// 顶部可切换原文（多选对象时按条切换），打开窗口即自动开始翻译。
     /// </summary>
     public class MultiModelForm : Form
@@ -21,7 +21,7 @@ namespace CadTranslate.Acad.UI
         private readonly List<string> _sources;
         private readonly DataGridView _grid;
         private readonly CheckedListBox _svcList;
-        private readonly Button _btnApply, _btnClose, _btnRun;
+        private readonly Button _btnApply, _btnApplyAll, _btnClose, _btnRun;
         private readonly CheckBox _chkKeepOriginal;
         private readonly ComboBox _cmbSourcePick;
         private readonly TextBox _txtSource;
@@ -30,12 +30,14 @@ namespace CadTranslate.Acad.UI
         private readonly Label _lblStatus;
 
         private bool _suppressSourceChange;
+        private bool _applyingAll;
         private CancellationTokenSource _cts;
 
         /// <summary>用户采用的译文。空表示未采用。</summary>
         public string SelectedTranslation { get; private set; }
         /// <summary>该译文对应的原文（用于回填时匹配对象）。空表示对第 1 条原文。</summary>
         public string SelectedSource { get; private set; }
+        public IDictionary<string, string> SelectedTranslations { get; private set; }
         public bool KeepOriginal { get { return _chkKeepOriginal.Checked; } }
         public string TargetLanguage { get { return _cmbTarget.SelectedIndex < 0 ? _settings.TargetLanguage : _targetCodes[_cmbTarget.SelectedIndex]; } }
 
@@ -43,9 +45,10 @@ namespace CadTranslate.Acad.UI
         {
             _settings = settings;
             _services = services ?? new List<ServiceConfig>();
-            _sources = (sources ?? new List<string>()).Where(x => x != null).ToList();
+            _sources = (sources ?? new List<string>()).Where(s => !string.IsNullOrWhiteSpace(s))
+                .Distinct(StringComparer.Ordinal).ToList();
 
-            Text = "多模型翻译 · 选择一个译文（回车/空格采用）";
+            Text = "多模型翻译";
             Width = 960; Height = 640;
             MinimumSize = new Size(680, 460);
             StartPosition = FormStartPosition.CenterScreen;
@@ -138,7 +141,7 @@ namespace CadTranslate.Acad.UI
             // 注意：Dock=Fill 的控件必须在 z-order 最前（index 0），否则会把 Top/Left 挤成 0 尺寸
             var right = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4, 4, 10, 4) };
             Controls.Add(right);
-            var lres = new Label { Text = "结果：选中一行，按 回车 / 空格 采用（双击也可）", Dock = DockStyle.Top, Height = 22, ForeColor = Color.FromArgb(40, 60, 90) };
+            var lres = new Label { Text = "选中一行译文，按回车或空格采用", Dock = DockStyle.Top, Height = 22, ForeColor = Color.FromArgb(40, 60, 90) };
             right.Controls.Add(lres);
             _grid = new DataGridView
             {
@@ -163,15 +166,20 @@ namespace CadTranslate.Acad.UI
             // ===== 底部 =====
             var bottom = new Panel { Dock = DockStyle.Bottom, Height = 50, Padding = new Padding(10, 6, 10, 6) };
             Controls.Add(bottom);
-            _btnApply = new Button { Text = "采用（回车/空格）", Width = 170, Height = 32, Dock = DockStyle.Right };
+            _btnApply = new Button { Text = "采用当前译文", Width = 128, Height = 32, Dock = DockStyle.Right };
+            _btnApplyAll = new Button { Text = "用此服务翻译全部", Width = 176, Height = 32, Dock = DockStyle.Right, Visible = _sources.Count > 1, Enabled = false };
             _btnClose = new Button { Text = "关闭", Width = 90, Height = 32, Dock = DockStyle.Right };
             _lblStatus = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.DimGray };
             bottom.Controls.Add(_lblStatus);
+            bottom.Controls.Add(_btnApplyAll);
             bottom.Controls.Add(_btnApply);
             bottom.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 });
             bottom.Controls.Add(_btnClose);
 
             _btnApply.Click += (s, e) => AcceptSelected();
+            _btnApplyAll.Click += async (s, e) => await ApplyAllAsync();
+            _grid.SelectionChanged += (s, e) => UpdateApplyAllButton();
+            _grid.CurrentCellChanged += (s, e) => UpdateApplyAllButton();
             _btnClose.Click += (s, e) => Close();
             _btnRun.Click += (s, e) => RunTranslate();
             _cmbSourcePick.SelectedIndexChanged += (s, e) =>
@@ -232,6 +240,18 @@ namespace CadTranslate.Acad.UI
             public override string ToString() { return Caption; }
         }
 
+        private sealed class PreviewResult
+        {
+            public string Source;
+            public string Translation;
+            public ServiceConfig Service;
+        }
+
+        private string CurrentSource
+        {
+            get { return _cmbSourcePick.SelectedIndex < 0 ? null : _sources[_cmbSourcePick.SelectedIndex]; }
+        }
+
         private List<ServiceConfig> CheckedServices()
         {
             var list = new List<ServiceConfig>();
@@ -246,21 +266,16 @@ namespace CadTranslate.Acad.UI
         /// <summary>并行调用每个勾选的服务翻译当前原文，逐行显示结果。</summary>
         private void RunTranslate()
         {
-            try { if (_cts != null) { _cts.Cancel(); _cts.Dispose(); _cts = null; } } catch { }
+            CancelTranslation();
             _grid.Rows.Clear();
+            UpdateApplyAllButton();
             _btnRun.Enabled = _services.Count > 0;
             var services = CheckedServices();
             if (services.Count == 0) { _lblStatus.Text = "请至少勾选一个模型/服务。"; return; }
-            var text = _txtSource.Text;
+            var text = CurrentSource;
             if (string.IsNullOrWhiteSpace(text)) { _lblStatus.Text = "原文为空。"; return; }
             var source = _settings.SourceLanguage;
             var target = TargetLanguage;
-            var sourceCode = Languages.GoogleCode(source);
-            var targetCode = Languages.GoogleCode(target);
-            // 对汉字原文检测明显的跨语言复读，保留可能本就无需翻译的字母编号和专名。
-            var expectDifferentText = sourceCode != targetCode && TextFilter.ContainsChinese(text)
-                && !targetCode.StartsWith("zh", StringComparison.Ordinal) && targetCode != "ja";
-            var trimmedSource = text.Trim();
 
             _cts = new CancellationTokenSource();
             var token = _cts.Token;
@@ -301,7 +316,7 @@ namespace CadTranslate.Acad.UI
                                 row.DefaultCellStyle.ForeColor = Color.Firebrick;
                                 row.Cells[1].ToolTipText = error ?? "空结果";
                             }
-                            else if (expectDifferentText && string.Equals(result, trimmedSource, StringComparison.Ordinal))
+                            else if (IsUntranslated(text, result, source, target))
                             {
                                 row.Cells[1].Value = result;
                                 row.Cells[2].Value = "原文未译";
@@ -312,8 +327,9 @@ namespace CadTranslate.Acad.UI
                             {
                                 row.Cells[1].Value = result;
                                 row.Cells[2].Value = "完成";
-                                row.Tag = text;
+                                row.Tag = new PreviewResult { Source = text, Translation = result, Service = svcLocal };
                             }
+                            UpdateApplyAllButton();
                             pending--;
                             if (pending <= 0)
                             {
@@ -328,7 +344,9 @@ namespace CadTranslate.Acad.UI
                                 {
                                     _grid.CurrentCell = first.Cells[1];
                                     first.Selected = true;
-                                    _lblStatus.Text = "选中译文后按 回车 / 空格 采用。";
+                                    _lblStatus.Text = _sources.Count > 1
+                                        ? "已选 " + _sources.Count + " 条不同原文，可用此服务翻译全部。"
+                                        : "选中译文后按回车或空格采用。";
                                 }
                                 try { _grid.Focus(); } catch { }
                             }
@@ -339,24 +357,143 @@ namespace CadTranslate.Acad.UI
             }
         }
 
+        private static bool IsUntranslated(string text, string translation, string sourceLanguage, string targetLanguage)
+        {
+            var sourceCode = Languages.GoogleCode(sourceLanguage);
+            var targetCode = Languages.GoogleCode(targetLanguage);
+            return sourceCode != targetCode && TextFilter.ContainsChinese(text) &&
+                !targetCode.StartsWith("zh", StringComparison.Ordinal) && targetCode != "ja" &&
+                TranslationEngine.IsSuspectTranslation(text, translation);
+        }
+
+        private PreviewResult SelectedPreview()
+        {
+            var row = _grid.SelectedRows.Count > 0 ? _grid.SelectedRows[0] : _grid.CurrentRow;
+            if (row == null || !string.Equals(Convert.ToString(row.Cells[2].Value), "完成", StringComparison.Ordinal))
+                return null;
+            var result = row?.Tag as PreviewResult;
+            return result != null && !string.IsNullOrWhiteSpace(result.Translation) &&
+                string.Equals(Convert.ToString(row.Cells[1].Value), result.Translation, StringComparison.Ordinal) &&
+                string.Equals(result.Source, CurrentSource, StringComparison.Ordinal) ? result : null;
+        }
+
+        private void UpdateApplyAllButton()
+        {
+            _btnApplyAll.Enabled = !_applyingAll && _sources.Count > 1 && SelectedPreview() != null;
+        }
+
         private void AcceptSelected()
         {
-            DataGridViewRow row = null;
-            if (_grid.SelectedRows.Count > 0) row = _grid.SelectedRows[0];
-            else if (_grid.CurrentRow != null) row = _grid.CurrentRow;
-            if (row == null) { _lblStatus.Text = "请先选中一行译文。"; return; }
-            var tr = Convert.ToString(row.Cells[1].Value ?? "");
-            if (Convert.ToString(row.Cells[2].Value) != "完成" || string.IsNullOrWhiteSpace(tr) || !string.Equals(row.Tag as string, _txtSource.Text, StringComparison.Ordinal))
-            { _lblStatus.Text = "该行没有可采用的译文，请选择状态为「完成」的结果。"; return; }
-            SelectedTranslation = tr;
-            SelectedSource = (string)row.Tag;
+            if (_applyingAll) return;
+            var result = SelectedPreview();
+            if (result == null)
+            {
+                _lblStatus.Text = "请选择状态为「完成」的译文。";
+                return;
+            }
+            SelectedTranslation = result.Translation;
+            SelectedSource = result.Source;
             DialogResult = DialogResult.OK;
             Close();
         }
 
+        private async Task ApplyAllAsync()
+        {
+            var preview = SelectedPreview();
+            if (_applyingAll || _sources.Count < 2 || preview == null) return;
+
+            CancelTranslation();
+            _cts = new CancellationTokenSource();
+            var token = _cts.Token;
+            var items = _sources.Where(text => text != preview.Source)
+                .Select(text => new TranslateItem { Tag = text, Source = text }).ToList();
+            var options = new TranslateOptions
+            {
+                SourceLanguage = _settings.SourceLanguage,
+                TargetLanguage = TargetLanguage,
+                BatchSize = _settings.BatchSize,
+                BatchMaxChars = _settings.BatchMaxChars,
+                ShortTextLength = _settings.ShortTextLength,
+                Concurrency = ProviderTypes.IsFree(preview.Service.Type) ? 1 : _settings.Concurrency,
+                MaxRetries = _settings.MaxRetries,
+                UseCache = false,
+            };
+
+            SetApplyingAll(true);
+            _lblStatus.Text = "正在翻译其余 " + items.Count + " 条原文…";
+            try
+            {
+                await Task.Run(() =>
+                {
+                    var engine = new TranslationEngine(preview.Service, _settings, options, new TranslationCache(), null);
+                    engine.Run(items, token);
+                }, token);
+                if (token.IsCancellationRequested || IsDisposed || Disposing) return;
+
+                var translations = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    { preview.Source, preview.Translation }
+                };
+                foreach (var item in items)
+                {
+                    if (item.Error == null && !string.IsNullOrWhiteSpace(item.Translation) &&
+                        !IsUntranslated(item.Tag, item.Translation, options.SourceLanguage, options.TargetLanguage) &&
+                        !TranslationEngine.IsSuspectTranslation(item.Tag, item.Translation))
+                        translations.Add(item.Tag, item.Translation);
+                }
+
+                int missing = _sources.Count - translations.Count;
+                if (missing > 0)
+                {
+                    var message = missing + " 条原文未取得可用译文。写回其余 " + translations.Count + " 条吗？";
+                    if (MessageBox.Show(this, message, "部分翻译完成", MessageBoxButtons.YesNo,
+                        MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                    {
+                        _lblStatus.Text = "有 " + missing + " 条原文未取得可用译文。";
+                        return;
+                    }
+                }
+
+                SelectedTranslations = new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(translations);
+                SelectedSource = preview.Source;
+                SelectedTranslation = preview.Translation;
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+            catch (Exception ex)
+            {
+                if (!token.IsCancellationRequested && !IsDisposed && !Disposing)
+                    _lblStatus.Text = "翻译失败。" + ex.Message;
+            }
+            finally
+            {
+                if (!IsDisposed && !Disposing)
+                {
+                    CancelTranslation();
+                    SetApplyingAll(false);
+                }
+            }
+        }
+
+        private void SetApplyingAll(bool applying)
+        {
+            _applyingAll = applying;
+            _cmbSourcePick.Enabled = _cmbTarget.Enabled = _svcList.Enabled = _grid.Enabled =
+                _btnRun.Enabled = _btnApply.Enabled = !applying;
+            UpdateApplyAllButton();
+        }
+
+        private void CancelTranslation()
+        {
+            if (_cts == null) return;
+            try { _cts.Cancel(); } catch (ObjectDisposedException) { }
+            _cts.Dispose();
+            _cts = null;
+        }
+
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
-            try { if (_cts != null) { _cts.Cancel(); _cts.Dispose(); _cts = null; } } catch { }
+            CancelTranslation();
             base.OnFormClosed(e);
         }
     }

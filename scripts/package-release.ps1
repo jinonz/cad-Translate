@@ -1,4 +1,4 @@
-param([string]$Version = '1.0.32')
+param([string]$Version = '1.0.33')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $manifest = Join-Path $root 'dist\CadTranslate\PackageContents.xml'

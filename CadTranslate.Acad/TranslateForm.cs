@@ -543,7 +543,10 @@ namespace CadTranslate.Acad.UI
                     if (r != DialogResult.OK || string.IsNullOrWhiteSpace(f.SelectedSource) ||
                         string.IsNullOrWhiteSpace(f.SelectedTranslation)) return;
                     _settings.TargetLanguage = f.TargetLanguage;
-                    ApplyMultiModelResult(doc, targets, f.SelectedSource, f.SelectedTranslation, f.KeepOriginal);
+                    if (f.SelectedTranslations == null)
+                        ApplyMultiModelResult(doc, targets, f.SelectedSource, f.SelectedTranslation, f.KeepOriginal);
+                    else
+                        ApplyMultiModelResults(doc, targets, f.SelectedTranslations, f.KeepOriginal);
                 }
             }
             finally
@@ -614,6 +617,34 @@ namespace CadTranslate.Acad.UI
             catch (Exception ex)
             {
                 MessageBox.Show(this, "写回失败：" + ex.Message, "错误");
+            }
+        }
+
+        private void ApplyMultiModelResults(Document doc, List<SelectedTextTarget> targets,
+            IDictionary<string, string> translations, bool keepOriginal)
+        {
+            if (translations == null || translations.Count == 0) return;
+            try
+            {
+                var diagnostics = new List<string>();
+                int changed;
+                using (var docLock = doc.LockDocument())
+                    changed = SelectionTextAccess.ApplyTranslations(doc.Database, targets, translations,
+                        _settings, keepOriginal, diagnostics);
+
+                _settings.KeepOriginal = keepOriginal;
+                _cmbKeepMode.SelectedIndex = keepOriginal ? 1 : 0;
+                SaveSettings();
+                Log("多模型对比：已写回 " + changed + " 个选中对象，对应 " + translations.Count + " 条不同原文");
+                foreach (var diagnostic in diagnostics.Take(20)) Log("  - " + diagnostic);
+                if (changed > 0)
+                {
+                    try { doc.SendStringToExecute("_.REGENALL ", true, false, false); } catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "批量写回失败：" + ex.Message, "错误");
             }
         }
 

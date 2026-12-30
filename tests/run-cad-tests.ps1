@@ -35,5 +35,8 @@ $result = Join-Path $run 'cad-layout-results.txt'
 if (-not (Test-Path $result)) { throw "AutoCAD did not produce CAD layout results; logs: $run" }
 $lines = [IO.File]::ReadAllLines($result)
 $lines | ForEach-Object { Write-Output $_ }
-if ($lines -notcontains 'CAD layout failures=0' -or $lines -notcontains 'PASS trans-command-translates-preselected-text') { throw 'CAD layout or command tests failed' }
+if ($lines -notcontains 'CAD layout failures=0' -or
+    $lines -notcontains 'PASS trans-command-translates-preselected-text' -or
+    $lines -notcontains 'PASS trans-command-translates-multiple-preselected-texts' -or
+    $lines -notcontains 'PASS trans-command-keeps-unselected-text') { throw 'CAD layout or multi-selection command tests failed' }
 Copy-Item $result (Join-Path $out 'cad-layout-results.txt') -Force
