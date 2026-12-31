@@ -16,6 +16,24 @@ static class Program
         if (!ok) failures++;
     }
 
+    static void SetServices(MultiModelForm form, params ServiceConfig[] services)
+    {
+        var field = typeof(MultiModelForm).GetField("_services", BindingFlags.NonPublic | BindingFlags.Instance);
+        var current = (List<ServiceConfig>)field.GetValue(form);
+        current.Clear();
+        current.AddRange(services);
+        var checkedList = Field<CheckedListBox>(form, "_svcList");
+        checkedList.Items.Clear();
+        var itemType = typeof(MultiModelForm).GetNestedType("ServiceItem", BindingFlags.NonPublic);
+        foreach (var service in services)
+        {
+            var item = Activator.CreateInstance(itemType, true);
+            itemType.GetField("Service").SetValue(item, service);
+            itemType.GetField("Caption").SetValue(item, service.Name);
+            checkedList.Items.Add(item, true);
+        }
+    }
+
     static T Field<T>(MultiModelForm form, string name)
     {
         return (T)typeof(MultiModelForm).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance).GetValue(form);
@@ -34,6 +52,19 @@ static class Program
         {
             Application.DoEvents();
             if (grid.Rows.Cast<DataGridViewRow>().Select(row => Convert.ToString(row.Cells[2].Value)).SequenceEqual(statuses)) return true;
+            Thread.Sleep(20);
+        }
+        return false;
+    }
+
+    static bool WaitForStatus(DataGridView grid, int rowIndex, string status)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (DateTime.UtcNow < deadline)
+        {
+            Application.DoEvents();
+            if (rowIndex < grid.Rows.Count &&
+                string.Equals(Convert.ToString(grid.Rows[rowIndex].Cells[2].Value), status, StringComparison.Ordinal)) return true;
             Thread.Sleep(20);
         }
         return false;
@@ -122,6 +153,46 @@ static class Program
                 Check("multimodel-apply-all-translates-each-source", form.SelectedTranslations["FIRST"] == "译[FIRST]" &&
                     form.SelectedTranslations["SECOND"] == "译[SECOND]" &&
                     form.SelectedTranslations["THIRD"] == "译[THIRD]");
+        }
+        settings = new AppSettings { TargetLanguage = "es", SourceLanguage = "en", Concurrency = 3, MaxRetries = 0 };
+        using (var form = new MultiModelForm(settings, new List<ServiceConfig>(), new List<string> { "FIRST", "SECOND" }))
+        {
+            SetServices(form,
+                new ServiceConfig { Id = "ok", Name = "Working service", Type = ProviderTypes.OpenAiCompatible, BaseUrl = "http://127.0.0.1:18080", Model = "mock-chat", TimeoutSeconds = 5 },
+                new ServiceConfig { Id = "broken", Name = "Failing service", Type = ProviderTypes.OpenAiCompatible, BaseUrl = "http://127.0.0.1:18080", Model = "mock-fail", TimeoutSeconds = 5 });
+            form.Show();
+            var grid = Field<DataGridView>(form, "_grid");
+            var status = Field<Label>(form, "_lblStatus");
+            Check("mixed-service-results-settle", WaitForResults(grid, "完成", "失败"));
+            Check("mixed-service-failure-is-visible", status.Text.Contains("1 个模型失败") &&
+                Convert.ToString(grid.Rows[1].Cells[1].ToolTipText).Contains("intentional mock failure"));
+            Check("working-result-remains-selectable-after-failure", grid.Rows[0].Tag != null &&
+                Field<Button>(form, "_btnApplyAll").Enabled);
+        }
+        using (var form = new MultiModelForm(settings, new List<ServiceConfig>(), new List<string> { "FIRST", "SECOND" }))
+        {
+            SetServices(form,
+                new ServiceConfig
+                {
+                    Id = "fast", Name = "Fast service", Type = ProviderTypes.OpenAiCompatible,
+                    BaseUrl = "http://127.0.0.1:18080", Model = "mock-chat", TimeoutSeconds = 5
+                },
+                new ServiceConfig
+                {
+                    Id = "slow", Name = "Slow service", Type = ProviderTypes.OpenAiCompatible,
+                    BaseUrl = "http://127.0.0.1:18080", Model = "mock-slow", TimeoutSeconds = 5
+                });
+            form.Show();
+            var grid = Field<DataGridView>(form, "_grid");
+            Check("fast-preview-appears-while-slow-model-is-pending", WaitForStatus(grid, 0, "完成") &&
+                Convert.ToString(grid.Rows[1].Cells[2].Value) == "翻译中…");
+            grid.CurrentCell = grid.Rows[0].Cells[1];
+            var applyAll = Field<Button>(form, "_btnApplyAll");
+            Check("fast-preview-all-button-enables-before-slow-result", applyAll.Enabled);
+            applyAll.PerformClick();
+            Check("slow-preview-translates-both-sources", WaitForAcceptedBatch(form) &&
+                form.SelectedTranslations != null && form.SelectedTranslations.Count == 2 &&
+                form.SelectedTranslations["FIRST"] == "译[FIRST]" && form.SelectedTranslations["SECOND"] == "译[SECOND]");
         }
         using (var form = new MultiModelForm(settings, services, new List<string> { "CLOSE" }))
         {

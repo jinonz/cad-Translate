@@ -1,18 +1,32 @@
-param([string]$Version = '1.0.34')
+param(
+    [string]$Version = '1.0.35',
+    [string]$PluginAssembly = '',
+    [string]$CoreAssembly = ''
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $manifest = Join-Path $root 'dist\CadTranslate\PackageContents.xml'
+$pluginAssemblyPath = if ([string]::IsNullOrWhiteSpace($PluginAssembly)) {
+    Join-Path $root 'CadTranslate.Acad\bin\Release\CadTranslate.dll'
+} else {
+    [IO.Path]::GetFullPath($PluginAssembly)
+}
+$coreAssemblyPath = if ([string]::IsNullOrWhiteSpace($CoreAssembly)) {
+    Join-Path $root 'CadTranslate.Core\bin\Release\CadTranslate.Core.dll'
+} else {
+    [IO.Path]::GetFullPath($CoreAssembly)
+}
 [xml]$xml = [IO.File]::ReadAllText($manifest)
 if ($xml.ApplicationPackage.AppVersion -ne $Version) { throw 'Manifest and package versions differ' }
 # Explicit allowlist: never package user settings, service/model data, caches, or CAD files.
 $payload = @(
-    @{ Source = 'CadTranslate.Acad\bin\Release\CadTranslate.dll'; Name = 'CadTranslate.dll' },
-    @{ Source = 'CadTranslate.Core\bin\Release\CadTranslate.Core.dll'; Name = 'CadTranslate.Core.dll' },
+    @{ Source = $pluginAssemblyPath; Name = 'CadTranslate.dll' },
+    @{ Source = $coreAssemblyPath; Name = 'CadTranslate.Core.dll' },
     @{ Source = 'dist\CadTranslate\CadTranslate.lsp'; Name = 'CadTranslate.lsp' },
     @{ Source = 'dist\CadTranslate\PackageContents.xml'; Name = 'PackageContents.xml' }
 )
 foreach ($file in $payload) {
-    if (-not (Test-Path -LiteralPath (Join-Path $root $file.Source) -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath $file.Source -PathType Leaf)) {
         throw ('Missing package input: ' + $file.Source)
     }
 }
@@ -24,7 +38,7 @@ $archive = [IO.Compression.ZipFile]::Open($archivePath, [IO.Compression.ZipArchi
 try {
     foreach ($file in $payload) {
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-            $archive, (Join-Path $root $file.Source), ('CadTranslate/' + $file.Name),
+            $archive, $file.Source, ('CadTranslate/' + $file.Name),
             [IO.Compression.CompressionLevel]::Optimal
         ) | Out-Null
     }

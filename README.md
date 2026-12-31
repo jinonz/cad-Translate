@@ -123,7 +123,7 @@ OpenAI 兼容地址可填写根地址、以 `/v1` 结尾的地址或完整 `/cha
 
 ## 发布打包
 
-完成 Release 构建后，运行 `scripts/package-release.ps1 -Version 1.0.33`。脚本只从明确列出的四个输入文件生成 ZIP，不读取 `%APPDATA%\CadTranslate\` 下的配置、模型数据或缓存。安装包在 GitHub Releases 提供，源码仓库不再保留旧版 ZIP。
+完成 Release 构建后，运行 `scripts/package-release.ps1 -Version 1.0.35`。如果构建到独立临时目录，可通过 `-PluginAssembly` 和 `-CoreAssembly` 指定已验证 DLL 的路径。脚本只从明确列出的四个输入文件生成 ZIP，不读取 `%APPDATA%\CadTranslate\` 下的配置、模型数据或缓存。安装包在 GitHub Releases 提供，源码仓库不再保留旧版 ZIP。
 
 ## 测试
 

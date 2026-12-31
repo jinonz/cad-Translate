@@ -257,6 +257,7 @@ namespace CadTranslate.Acad.UI
             public string Source;
             public string Translation;
             public ServiceConfig Service;
+            public string Error;
         }
 
         private string CurrentSource
@@ -276,7 +277,7 @@ namespace CadTranslate.Acad.UI
         }
 
         /// <summary>并行调用每个勾选的服务翻译当前原文，逐行显示结果。</summary>
-        private void RunTranslate()
+        private async void RunTranslate()
         {
             CancelTranslation();
             _grid.Rows.Clear();
@@ -300,73 +301,125 @@ namespace CadTranslate.Acad.UI
             }
             _lblStatus.Text = "正在用 " + services.Count + " 个模型翻译…";
 
-            int pending = services.Count;
-            foreach (var svc in services)
+            var pending = services.Select(svc => Task.Run(() =>
             {
-                var svcLocal = svc;
-                Task.Run(() =>
+                var attempt = new PreviewResult { Source = text, Service = svc };
+                try
                 {
-                    string result = null; string error = null;
-                    try
-                    {
-                        var client = ClientFactory.Create(svcLocal, _settings);
-                        result = client.Translate(text, source, target);
-                        if (result != null) result = result.Trim();
-                    }
-                    catch (Exception ex) { error = ex.Message; }
+                    var client = ClientFactory.Create(svc, _settings);
+                    var result = client.Translate(text, source, target);
+                    attempt.Translation = result == null ? null : result.Trim();
+                }
+                catch (Exception ex) { attempt.Error = ex.Message; }
+                return attempt;
+            }, token)).ToList();
+            int completed = 0;
+            int failures = 0;
+            while (pending.Count > 0)
+            {
+                var finished = await Task.WhenAny(pending).ConfigureAwait(false);
+                pending.Remove(finished);
+                PreviewResult result;
+                try { result = await finished.ConfigureAwait(false); }
+                catch (OperationCanceledException)
+                {
                     if (token.IsCancellationRequested) return;
-                    try
-                    {
-                        BeginInvoke(new Action(() =>
-                        {
-                            if (token.IsCancellationRequested || IsDisposed || Disposing) return;
-                            var row = rows[svcLocal];
-                            if (error != null || string.IsNullOrEmpty(result))
-                            {
-                                row.Cells[1].Value = "";
-                                row.Cells[2].Value = "失败";
-                                row.DefaultCellStyle.ForeColor = Color.Firebrick;
-                                row.Cells[1].ToolTipText = error ?? "空结果";
-                            }
-                            else if (IsUntranslated(text, result, source, target))
-                            {
-                                row.Cells[1].Value = result;
-                                row.Cells[2].Value = "原文未译";
-                                row.DefaultCellStyle.ForeColor = Color.Firebrick;
-                                row.Cells[1].ToolTipText = "服务返回了原文。请重新翻译或选择其他服务的译文。";
-                            }
-                            else
-                            {
-                                row.Cells[1].Value = result;
-                                row.Cells[2].Value = "完成";
-                                row.Tag = new PreviewResult { Source = text, Translation = result, Service = svcLocal };
-                            }
-                            UpdateApplyAllButton();
-                            pending--;
-                            if (pending <= 0)
-                            {
-                                _btnRun.Enabled = true;
-                                var first = _grid.Rows.Cast<DataGridViewRow>().FirstOrDefault(r => r.Tag != null);
-                                if (first == null)
-                                {
-                                    _grid.CurrentCell = null;
-                                    _lblStatus.Text = "没有可采用的译文，请查看各行状态。";
-                                }
-                                else
-                                {
-                                    _grid.CurrentCell = first.Cells[1];
-                                    first.Selected = true;
-                                    _lblStatus.Text = _sources.Count > 1
-                                        ? "已选 " + _sources.Count + " 条不同原文，可用此服务翻译全部。"
-                                        : "选中译文后按回车或空格采用。";
-                                }
-                                try { _grid.Focus(); } catch { }
-                            }
-                        }));
-                    }
-                    catch { }
-                });
+                    throw;
+                }
+                if (!string.IsNullOrEmpty(result.Error) || string.IsNullOrEmpty(result.Translation) ||
+                    IsUntranslated(text, result.Translation, source, target)) failures++;
+                completed++;
+                bool isFinalResult = pending.Count == 0;
+                int completedCount = completed;
+                int failureCount = failures;
+                DispatchPreviewCompletion(token, () => UpdatePreviewResult(
+                    text, source, target, rows, result, failureCount, completedCount, services.Count, isFinalResult));
             }
+        }
+
+        private void DispatchPreviewCompletion(CancellationToken token, Action update)
+        {
+            if (token.IsCancellationRequested || IsDisposed || Disposing) return;
+            try
+            {
+                BeginInvoke(new Action(() =>
+                {
+                    if (token.IsCancellationRequested || IsDisposed || Disposing) return;
+                    try { update(); }
+                    catch (Exception ex)
+                    {
+                        _btnRun.Enabled = true;
+                        _lblStatus.Text = "显示译文结果失败。" + ex.Message;
+                    }
+                }));
+            }
+            catch (InvalidOperationException)
+            {
+                if (token.IsCancellationRequested || IsDisposed || Disposing || !IsHandleCreated) return;
+                Invoke(new Action(() =>
+                {
+                    if (token.IsCancellationRequested || IsDisposed || Disposing) return;
+                    try { update(); }
+                    catch (Exception ex)
+                    {
+                        _btnRun.Enabled = true;
+                        _lblStatus.Text = "显示译文结果失败。" + ex.Message;
+                    }
+                }));
+            }
+        }
+
+        private void UpdatePreviewResult(string text, string source, string target,
+            Dictionary<ServiceConfig, DataGridViewRow> rows, PreviewResult result,
+            int failures, int completed, int total, bool isFinalResult)
+        {
+            var row = rows[result.Service];
+            if (!string.IsNullOrEmpty(result.Error) || string.IsNullOrEmpty(result.Translation))
+            {
+                row.Cells[1].Value = "";
+                row.Cells[2].Value = "失败";
+                row.DefaultCellStyle.ForeColor = Color.Firebrick;
+                row.Cells[1].ToolTipText = result.Error ?? "服务返回了空译文。";
+            }
+            else if (IsUntranslated(text, result.Translation, source, target))
+            {
+                row.Cells[1].Value = result.Translation;
+                row.Cells[2].Value = "原文未译";
+                row.DefaultCellStyle.ForeColor = Color.Firebrick;
+                row.Cells[1].ToolTipText = "服务返回了原文。请重新翻译或选择其他服务的译文。";
+            }
+            else
+            {
+                row.Cells[1].Value = result.Translation;
+                row.Cells[2].Value = "完成";
+                row.Tag = result;
+                if (SelectedPreview() == null)
+                {
+                    _grid.CurrentCell = row.Cells[1];
+                    row.Selected = true;
+                    _grid.Focus();
+                }
+            }
+
+            UpdateApplyAllButton();
+            if (!isFinalResult)
+            {
+                _lblStatus.Text = "模型翻译完成 " + completed + " / " + total + "。";
+                return;
+            }
+
+            var first = _grid.Rows.Cast<DataGridViewRow>().FirstOrDefault(r => r.Tag != null);
+            if (first == null)
+            {
+                _btnApplyAll.Enabled = false;
+                _grid.CurrentCell = null;
+                _lblStatus.Text = "没有可采用的译文，请查看各行状态中的失败原因。";
+                return;
+            }
+            var status = _sources.Count > 1
+                ? "已选 " + _sources.Count + " 条不同原文，可用此服务翻译全部。"
+                : "选中译文后按回车或空格采用。";
+            _lblStatus.Text = failures == 0 ? status : status + "另有 " + failures + " 个模型失败，悬停失败行查看原因。";
         }
 
         private static bool IsUntranslated(string text, string translation, string sourceLanguage, string targetLanguage)

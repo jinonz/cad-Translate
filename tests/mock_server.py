@@ -12,6 +12,7 @@ Endpoints:
 import json, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
+import time
 
 CAMERA_ZH = "带云台的网络摄像机"
 CAMERA_EN = "Network camera with pan/tilt"
@@ -96,6 +97,11 @@ class H(BaseHTTPRequestHandler):
             msgs = body.get("messages", [])
             user = msgs[-1]["content"] if msgs else ""
             system = body.get("system", next((m["content"] for m in msgs if m["role"] == "system"), ""))
+            if body.get("model") == "mock-slow":
+                time.sleep(1.5)
+            if body.get("model") == "mock-fail":
+                self._send(503, {"error": {"message": "intentional mock failure"}})
+                return
             content = chat_translation(user, system, body.get("model"))
             if self.path == "/v1/messages":
                 self._send(200, {"content": [{"type": "text", "text": content}]})
