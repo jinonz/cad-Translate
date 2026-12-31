@@ -35,6 +35,24 @@ namespace CadTranslate.Acad
             RunInteractive(selectObjects: false);
         }
 
+        [CommandMethod(Group, "TRANSFULL", CommandFlags.Session)]
+        public static void TransFull()
+        {
+            EnsureInit();
+            var doc = Application.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            var options = new PromptKeywordOptions(
+                "\n全文翻译将保留原文，并按原文字色添加译文；大图可能长时间卡顿。[Yes/No] <No>: ");
+            options.Keywords.Add("Yes");
+            options.Keywords.Add("No");
+            options.Keywords.Default = "No";
+            options.AllowNone = true;
+            var confirmation = doc.Editor.GetKeywords(options);
+            if (confirmation.Status != PromptStatus.OK ||
+                !string.Equals(confirmation.StringResult, "Yes", StringComparison.OrdinalIgnoreCase)) return;
+            RunInteractive(selectObjects: false, preserveOriginal: true);
+        }
+
         [CommandMethod(Group, "TRANSGUI", CommandFlags.Session)]
         public static void TransGui()
         {
@@ -57,6 +75,7 @@ namespace CadTranslate.Acad
             ed.WriteMessage("\n=== CAD 图纸翻译插件 ===");
             ed.WriteMessage("\nTRANS      - 选择文字对象翻译并原位回填");
             ed.WriteMessage("\nTRANSALL   - 翻译整个图纸（模型空间、属性、块定义、标注）");
+            ed.WriteMessage("\nTRANSFULL  - 谨慎全文翻译：保留原文，并按原文字色在旁边添加译文");
             ed.WriteMessage("\nTRANSGUI   - 打开翻译设置与批量翻译窗口");
             ed.WriteMessage("\nTRANSHELP  - 显示本帮助");
             ed.WriteMessage("\n配置保存在：" + SettingsStore.SettingsPath);
@@ -76,13 +95,20 @@ namespace CadTranslate.Acad
             }
         }
 
-        private static void RunInteractive(bool selectObjects)
+        private static void RunInteractive(bool selectObjects, bool preserveOriginal = false)
         {
             EnsureInit();
             var doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null) return;
             var ed = doc.Editor;
             var settings = PluginState.Settings;
+            if (preserveOriginal)
+            {
+                settings.KeepOriginal = true;
+                settings.KeepOriginalLayout = "newline";
+                settings.KeepOriginalSeparator = "\n";
+                settings.TianzhengMode = settings.EffectiveTianzhengMode;
+            }
             var service = FindActiveService(settings);
             if (service == null)
             {
@@ -105,7 +131,18 @@ namespace CadTranslate.Acad
                 }
             }
 
-            var context = new EngineContext { Settings = settings, Service = service, Cache = PluginState.Cache, Collect = BuildCollectOptions(settings) };
+            var collect = BuildCollectOptions(settings);
+            if (preserveOriginal)
+            {
+                collect.ModelSpaceOnly = false;
+                collect.IncludeBlockDefinitions = true;
+                collect.IncludeAttributes = true;
+                collect.IncludeMText = true;
+                collect.IncludeDimensionText = true;
+                collect.IncludeLeaderText = true;
+                collect.IncludeTianzheng = true;
+            }
+            var context = new EngineContext { Settings = settings, Service = service, Cache = PluginState.Cache, Collect = collect };
             var executor = new TranslationExecutor(doc, context);
             CancelWatcher.Start(ed);
             try

@@ -73,7 +73,8 @@ namespace CadTranslate.Acad.UI
         private readonly ComboBox _cmbTarget, _cmbSource;
         private readonly Label _lblServiceInfo, _lblStatus, _lblCount, _lblProgress;
         private readonly Button _btnAdd, _btnEdit, _btnDel, _btnUp, _btnDown, _btnSetActive, _btnGlossary, _btnSettings;
-        private readonly Button _btnSaveSel, _btnCancel;
+        private readonly Button _btnSaveSel, _btnFullDrawing, _btnCancel;
+        private readonly Label _lblFullDrawingWarning;
         private readonly TrackBar _progressBar;
         private readonly TextBox _txtLog;
         private readonly CheckBox _chkSub;
@@ -216,12 +217,22 @@ namespace CadTranslate.Acad.UI
             // ---- 操作按钮 ----
             var ops = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.LeftToRight, WrapContents = true, Padding = new Padding(0, 6, 0, 6) };
             _btnSaveSel = MakeBigBtn("翻译选中对象", 156);
+            _btnFullDrawing = MakeBigBtn("全文翻译", 112);
+            _lblFullDrawingWarning = new Label
+            {
+                AutoSize = true,
+                ForeColor = Color.Firebrick,
+                Margin = new Padding(2, 12, 8, 0),
+                Text = "慎用，图纸较大时可能卡顿"
+            };
             _btnCancel = MakeBigBtn("取消", 88); _btnCancel.Enabled = false;
             _btnSettings = MakeBtn("高级设置…", 170);
             _btnSettings.Dock = DockStyle.None;
             _btnSettings.Size = new Size(170, 38);
             _lblProgress = new Label { AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(12, 12, 0, 0), Text = "" };
             ops.Controls.Add(_btnSaveSel);
+            ops.Controls.Add(_btnFullDrawing);
+            ops.Controls.Add(_lblFullDrawingWarning);
             ops.Controls.Add(new Panel { Width = 8, Height = 10 });
             ops.Controls.Add(_btnCancel);
             ops.Controls.Add(_btnSettings);
@@ -260,6 +271,7 @@ namespace CadTranslate.Acad.UI
             _btnGlossary.Click += (s, e) => OpenGlossary();
             _btnSettings.Click += (s, e) => OpenAdvancedSettings();
             _btnSaveSel.Click += (s, e) => StartTranslate();
+            _btnFullDrawing.Click += (s, e) => StartTranslate(true);
             _btnCancel.Click += (s, e) => RequestCancel();
             FormClosing += (s, e) => { if (_running) { e.Cancel = true; RequestCancel(); } };
             FormClosed += (s, e) => { if (ReferenceEquals(_instance, this)) _instance = null; };
@@ -666,14 +678,23 @@ namespace CadTranslate.Acad.UI
             _lblProgress.Text = "正在取消…";
         }
 
-        private void StartTranslate()
+        private void StartTranslate(bool preserveOriginal = false)
         {
             if (_running) return;
+            if (preserveOriginal && MessageBox.Show(this,
+                "全文翻译会扫描当前图纸中的大量文字，并保留原文、按原文字色添加译文。图纸较大时可能长时间卡顿。是否继续？",
+                "全文翻译风险提示", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+                MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             // 选择模式：先在 UI 线程上完成“选择对象”交互，再进入后台翻译，避免跨线程调用编辑器的选择提示
             SaveSettings();
             var settings = _settings;
+            if (preserveOriginal)
+            {
+                settings.KeepOriginal = true;
+                settings.TianzhengMode = settings.EffectiveTianzhengMode;
+            }
             // 已启用多个有效服务时，“翻译选中对象”直接进入多模型结果选择流程，不先单独调用默认服务。
-            if (_services != null)
+            if (!preserveOriginal && _services != null)
             {
                 var validServices = _services.Where(Commands.IsServiceUsable).ToList();
                 if (validServices.Count >= 2) { OpenMultiModel(); return; }
@@ -691,25 +712,28 @@ namespace CadTranslate.Acad.UI
             var doc = Application.DocumentManager.MdiActiveDocument;
             if (doc == null) { MessageBox.Show(this, "没有打开的图纸", "提示"); return; }
 
-            HashSet<ObjectId> selection;
-            HideForSelection();
-            try
+            HashSet<ObjectId> selection = null;
+            if (!preserveOriginal)
             {
-                doc.Editor.WriteMessage("\n请选择要翻译的对象（文字/多行文字/属性块/标注/引线）…");
-                var ss = TranslationExecutor.PromptSelection(doc.Editor);
-                if (ss == null || ss.Count == 0) { Log("未选择对象，已取消。"); return; }
-                selection = new HashSet<ObjectId>(ss.GetObjectIds());
+                HideForSelection();
+                try
+                {
+                    doc.Editor.WriteMessage("\n请选择要翻译的对象（文字/多行文字/属性块/标注/引线）…");
+                    var ss = TranslationExecutor.PromptSelection(doc.Editor);
+                    if (ss == null || ss.Count == 0) { Log("未选择对象，已取消。"); return; }
+                    selection = new HashSet<ObjectId>(ss.GetObjectIds());
+                }
+                catch (Exception ex) { Log("选择对象失败：" + ex.Message); return; }
+                finally { RestoreAfterSelection(); }
             }
-            catch (Exception ex) { Log("选择对象失败：" + ex.Message); return; }
-            finally { RestoreAfterSelection(); }
 
             _running = true;
             _cancelRequested = false;
             _cts = new CancellationTokenSource();
-            _btnSaveSel.Enabled = false; _btnCancel.Enabled = true;
+            _btnSaveSel.Enabled = false; _btnFullDrawing.Enabled = false; _btnCancel.Enabled = true;
             SetProgress(0, "正在采集…");
             Log("──────────────────────────────");
-            Log("翻译选中对象 → " + Languages.NameOf(settings.TargetLanguage) + " ，服务：" + svc.Name);
+            Log((preserveOriginal ? "全文翻译（保留原文、沿用原文字色）" : "翻译选中对象") + " → " + Languages.NameOf(settings.TargetLanguage) + " ，服务：" + svc.Name);
 
             var ctx = new EngineContext
             {
@@ -718,6 +742,16 @@ namespace CadTranslate.Acad.UI
                 Cache = PluginState.Cache,
                 Collect = Commands.BuildCollectOptions(settings),
             };
+            if (preserveOriginal)
+            {
+                ctx.Collect.ModelSpaceOnly = false;
+                ctx.Collect.IncludeBlockDefinitions = true;
+                ctx.Collect.IncludeAttributes = true;
+                ctx.Collect.IncludeMText = true;
+                ctx.Collect.IncludeDimensionText = true;
+                ctx.Collect.IncludeLeaderText = true;
+                ctx.Collect.IncludeTianzheng = true;
+            }
             // 免费接口适合逐条请求，避免被限流（也可在高级设置里改回批量）
             if (ProviderTypes.IsFree(svc.Type)) { settings.BatchSize = 1; settings.Concurrency = 1; }
 
@@ -778,7 +812,7 @@ namespace CadTranslate.Acad.UI
         private void Finish()
         {
             _running = false;
-            _btnSaveSel.Enabled = true; _btnCancel.Enabled = false;
+            _btnSaveSel.Enabled = true; _btnFullDrawing.Enabled = true; _btnCancel.Enabled = false;
             try { _cts.Dispose(); } catch { }
             _cts = null;
         }

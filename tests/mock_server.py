@@ -1,4 +1,4 @@
-﻿"""
+"""
 CadTranslate mock translation API (OpenAI-compatible + DeepL + custom echo) for local tests.
 Run: python mock_server.py 18080
 Endpoints:
@@ -41,7 +41,7 @@ def fake_translate(text):
 def chat_translation(user, system, model):
     array_marker = "Input array:\n" if "Input array:\n" in user else "输入数组：\n"
     request = user.partition(array_marker)[2]
-    english = "英语" in system and "英语" in user and model != "mock-echo"
+    english = ("英语" in system or "English" in system) and ("英语" in user or "English" in user) and model != "mock-echo"
 
     def translate(text):
         return CAMERA_EN if text == CAMERA_ZH and english else fake_translate(text)

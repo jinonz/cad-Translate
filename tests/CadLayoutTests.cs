@@ -21,6 +21,10 @@ public class CadLayoutTests
     private static ObjectId selectedTextId;
     private static ObjectId secondSelectedTextId;
     private static ObjectId unselectedTextId;
+    private static ObjectId firstApiSelectedTextId;
+    private static ObjectId secondApiSelectedTextId;
+    private static ObjectId firstFullDrawingTextId;
+    private static ObjectId secondFullDrawingTextId;
 
     [CommandMethod("CADTRANSLATE_PREPARE_TRANS")]
     public static void PrepareTrans()
@@ -39,9 +43,9 @@ public class CadLayoutTests
             var selected = new DBText { TextString = "TEST SELECTED", Height = 2.5 };
             selectedTextId = model.AppendEntity(selected);
             tr.AddNewlyCreatedDBObject(selected, true);
-        var secondSelected = new DBText { TextString = "TEST SECOND SELECTED", Height = 2.5 };
-        secondSelectedTextId = model.AppendEntity(secondSelected);
-        tr.AddNewlyCreatedDBObject(secondSelected, true);
+            var secondSelected = new DBText { TextString = "TEST SECOND SELECTED", Height = 2.5 };
+            secondSelectedTextId = model.AppendEntity(secondSelected);
+            tr.AddNewlyCreatedDBObject(secondSelected, true);
             var unselected = new DBText { TextString = "TEST UNSELECTED", Height = 2.5 };
             unselectedTextId = model.AppendEntity(unselected);
             tr.AddNewlyCreatedDBObject(unselected, true);
@@ -49,6 +53,96 @@ public class CadLayoutTests
         }
         settings.Glossary.Add(new DictionaryEntry { Source = "TEST SECOND SELECTED", Target = "SECOND TRANSLATED" });
         doc.Editor.SetImpliedSelection(new[] { selectedTextId, secondSelectedTextId });
+    }
+
+    [CommandMethod("CADTRANSLATE_PREPARE_MULTI_API")]
+    public static void PrepareMultiApi()
+    {
+        var doc = Application.DocumentManager.MdiActiveDocument;
+        var service = new ServiceConfig
+        {
+            Id = "cad-layout-mock",
+            Name = "Local regression API",
+            Type = ProviderTypes.OpenAiCompatible,
+            BaseUrl = "http://127.0.0.1:18080",
+            Model = "mock-chat",
+            Enabled = true,
+        };
+        var settings = new AppSettings
+        {
+            SourceLanguage = "en",
+            TargetLanguage = "zh-CN",
+            KeepOriginal = false,
+            SkipChinese = false,
+            SkipNumeric = false,
+            ActiveServiceId = service.Id,
+            UseCache = false,
+            BatchSize = 25,
+        };
+        settings.Services.Add(service);
+        PluginState.Settings = settings;
+        PluginState.Cache = new TranslationCache();
+        PluginState.Loaded = true;
+
+        using (var tr = doc.Database.TransactionManager.StartTransaction())
+        {
+            var model = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(doc.Database), OpenMode.ForWrite);
+            var first = new DBText { TextString = "TEST MULTI ALPHA", Height = 2.5 };
+            firstApiSelectedTextId = model.AppendEntity(first);
+            tr.AddNewlyCreatedDBObject(first, true);
+            var second = new DBText { TextString = "TEST MULTI BETA", Height = 2.5 };
+            secondApiSelectedTextId = model.AppendEntity(second);
+            tr.AddNewlyCreatedDBObject(second, true);
+            tr.Commit();
+        }
+
+        doc.Editor.SetImpliedSelection(new[] { firstApiSelectedTextId, secondApiSelectedTextId });
+    }
+
+    [CommandMethod("CADTRANSLATE_PREPARE_FULL_DRAWING")]
+    public static void PrepareFullDrawing()
+    {
+        var doc = Application.DocumentManager.MdiActiveDocument;
+        var service = new ServiceConfig
+        {
+            Id = "cad-layout-mock",
+            Name = "Local regression API",
+            Type = ProviderTypes.OpenAiCompatible,
+            BaseUrl = "http://127.0.0.1:18080",
+            Model = "mock-chat",
+            Enabled = true,
+        };
+        var settings = new AppSettings
+        {
+            SourceLanguage = "en",
+            TargetLanguage = "zh-CN",
+            KeepOriginal = false,
+            SkipChinese = false,
+            SkipNumeric = false,
+            ActiveServiceId = service.Id,
+            UseCache = false,
+            BatchSize = 25,
+        };
+        settings.Services.Add(service);
+        PluginState.Settings = settings;
+        PluginState.Cache = new TranslationCache();
+        PluginState.Loaded = true;
+
+        using (var tr = doc.Database.TransactionManager.StartTransaction())
+        {
+            var paper = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockPaperSpaceId(doc.Database), OpenMode.ForWrite);
+            var model = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(doc.Database), OpenMode.ForWrite);
+            var green = new DBText { TextString = "TEST FULL DRAWING ALPHA", Height = 2.5, Position = new Point3d(20, 50, 0), ColorIndex = 3 };
+            firstFullDrawingTextId = model.AppendEntity(green);
+            tr.AddNewlyCreatedDBObject(green, true);
+            var blue = new DBText { TextString = "TEST FULL DRAWING BETA", Height = 2.5, Position = new Point3d(20, 40, 0), ColorIndex = 5 };
+            secondFullDrawingTextId = model.AppendEntity(blue);
+            tr.AddNewlyCreatedDBObject(blue, true);
+            var paperText = new DBText { TextString = "TEST FULL DRAWING PAPER", Height = 2.5, Position = new Point3d(20, 30, 0), ColorIndex = 2 };
+            paper.AppendEntity(paperText);
+            tr.AddNewlyCreatedDBObject(paperText, true);
+            tr.Commit();
+        }
     }
 
     private static void Check(string name, bool condition)
@@ -88,9 +182,51 @@ public class CadLayoutTests
                 Check("trans-command-keeps-unselected-text", ((DBText)tr.GetObject(unselectedTextId, OpenMode.ForRead)).TextString == "TEST UNSELECTED");
             }
         }
+        if (!firstApiSelectedTextId.IsNull && !secondApiSelectedTextId.IsNull)
+        {
+            var db = Application.DocumentManager.MdiActiveDocument.Database;
+            using (var tr = db.TransactionManager.StartTransaction())
+            {
+                Check("single-service-translates-first-preselected-text-via-mock-api",
+                    ((DBText)tr.GetObject(firstApiSelectedTextId, OpenMode.ForRead)).TextString == "译[TEST] 译[MULTI] 译[ALPHA]");
+                Check("single-service-translates-second-preselected-text-via-mock-api",
+                    ((DBText)tr.GetObject(secondApiSelectedTextId, OpenMode.ForRead)).TextString == "译[TEST] 译[MULTI] 译[BETA]");
+                tr.Commit();
+            }
+        }
+        if (!firstFullDrawingTextId.IsNull && !secondFullDrawingTextId.IsNull)
+        {
+            var db = Application.DocumentManager.MdiActiveDocument.Database;
+            using (var tr = db.TransactionManager.StartTransaction())
+            {
+                var first = (DBText)tr.GetObject(firstFullDrawingTextId, OpenMode.ForRead);
+                var second = (DBText)tr.GetObject(secondFullDrawingTextId, OpenMode.ForRead);
+                Check("full-drawing-keeps-first-original", first.TextString == "TEST FULL DRAWING ALPHA");
+                Check("full-drawing-keeps-second-original", second.TextString == "TEST FULL DRAWING BETA");
+                var firstTranslation = FindTranslation(tr, first, "译[TEST] 译[FULL] 译[DRAWING] 译[ALPHA]");
+                var secondTranslation = FindTranslation(tr, second, "译[TEST] 译[FULL] 译[DRAWING] 译[BETA]");
+                var paper = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockPaperSpaceId(db), OpenMode.ForRead);
+                var paperTranslation = paper.Cast<ObjectId>()
+                    .Select(id => tr.GetObject(id, OpenMode.ForRead) as DBText)
+                    .FirstOrDefault(text => text != null && text.TextString == "译[TEST] 译[FULL] 译[DRAWING] 译[PAPER]");
+                Check("full-drawing-adds-first-translation-in-original-color", firstTranslation != null && firstTranslation.ColorIndex == first.ColorIndex && firstTranslation.Color.ColorMethod == first.Color.ColorMethod);
+                Check("full-drawing-adds-second-translation-in-original-color", secondTranslation != null && secondTranslation.ColorIndex == second.ColorIndex && secondTranslation.Color.ColorMethod == second.Color.ColorMethod);
+                Check("full-drawing-includes-paper-space-with-original-color", paperTranslation != null && paperTranslation.ColorIndex == 2);
+                tr.Commit();
+            }
+        }
         Results.Add("CAD layout failures=" + failures);
         string directory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         File.WriteAllLines(Path.Combine(directory, "cad-layout-results.txt"), Results);
+    }
+
+    private static DBText FindTranslation(Transaction transaction, DBText source, string contents)
+    {
+        var model = (BlockTableRecord)transaction.GetObject(source.OwnerId, OpenMode.ForRead);
+        return model.Cast<ObjectId>()
+            .Where(id => id != source.ObjectId)
+            .Select(id => transaction.GetObject(id, OpenMode.ForRead) as DBText)
+            .FirstOrDefault(text => text != null && text.TextString == contents);
     }
 
     private static void TestTextAndAttribute(string layout)

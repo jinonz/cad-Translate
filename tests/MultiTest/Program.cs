@@ -110,6 +110,7 @@ static class Program
             Check("multimodel-apply-all-preview-enabled", applyAll.Enabled);
             grid.CurrentCell = grid.Rows[0].Cells[1];
             grid.Rows[0].Selected = true;
+            Check("multimodel-all-is-default-accept-action", form.AcceptButton == applyAll);
             applyAll.PerformClick();
             Check("multimodel-apply-all-completes", WaitForAcceptedBatch(form));
             Check("multimodel-apply-all-keeps-each-source", form.SelectedTranslations != null &&

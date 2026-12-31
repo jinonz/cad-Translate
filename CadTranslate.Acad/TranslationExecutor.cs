@@ -672,6 +672,7 @@ namespace CadTranslate.Acad
                     HorizontalMode = TextHorizontalMode.TextLeft,
                     VerticalMode = TextVerticalMode.TextBase,
                 };
+                dbText.Color = sourceEntity.Color;
                 dbText.AlignmentPoint = dbText.Position;
                 ms.AppendEntity(dbText);
                 tr.AddNewlyCreatedDBObject(dbText, true);
@@ -714,6 +715,7 @@ namespace CadTranslate.Acad
             {
                 text.SetDatabaseDefaults(source.Database);
                 text.Layer = layerName; text.TextHeight = geometry.Height;
+                text.Color = source.Color;
                 text.Location = KeptOverlayPosition(settings, geometry);
                 text.Rotation = geometry.Rotation;
                 text.Attachment = AttachmentPoint.BottomLeft;

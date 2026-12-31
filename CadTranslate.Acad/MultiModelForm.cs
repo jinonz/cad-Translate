@@ -141,7 +141,7 @@ namespace CadTranslate.Acad.UI
             // 注意：Dock=Fill 的控件必须在 z-order 最前（index 0），否则会把 Top/Left 挤成 0 尺寸
             var right = new Panel { Dock = DockStyle.Fill, Padding = new Padding(4, 4, 10, 4) };
             Controls.Add(right);
-            var lres = new Label { Text = "选中一行译文，按回车或空格采用", Dock = DockStyle.Top, Height = 22, ForeColor = Color.FromArgb(40, 60, 90) };
+            var lres = new Label { Text = _sources.Count > 1 ? "选择一个译文服务，按回车或双击翻译选区全部文字" : "选中译文后按回车采用", Dock = DockStyle.Top, Height = 22, ForeColor = Color.FromArgb(40, 60, 90) };
             right.Controls.Add(lres);
             _grid = new DataGridView
             {
@@ -158,16 +158,27 @@ namespace CadTranslate.Acad.UI
             _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "模型/服务", FillWeight = 24 });
             _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "译文", FillWeight = 62 });
             _grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "状态", MinimumWidth = 96, FillWeight = 14 });
-            _grid.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { e.Handled = true; e.SuppressKeyPress = true; AcceptSelected(); } };
-            _grid.CellDoubleClick += (s, e) => { if (e.RowIndex >= 0) AcceptSelected(); };
+            _grid.KeyDown += async (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+                {
+                    e.Handled = true;
+                    e.SuppressKeyPress = true;
+                    await ApplyDefaultAsync();
+                }
+            };
+            _grid.CellDoubleClick += async (s, e) =>
+            {
+                if (e.RowIndex >= 0) await ApplyDefaultAsync();
+            };
             right.Controls.Add(_grid);
             _grid.BringToFront();
 
             // ===== 底部 =====
             var bottom = new Panel { Dock = DockStyle.Bottom, Height = 50, Padding = new Padding(10, 6, 10, 6) };
             Controls.Add(bottom);
-            _btnApply = new Button { Text = "采用当前译文", Width = 128, Height = 32, Dock = DockStyle.Right };
-            _btnApplyAll = new Button { Text = "用此服务翻译全部", Width = 176, Height = 32, Dock = DockStyle.Right, Visible = _sources.Count > 1, Enabled = false };
+            _btnApply = new Button { Text = "仅采用当前译文", Width = 142, Height = 32, Dock = DockStyle.Right };
+            _btnApplyAll = new Button { Text = "翻译选中全部", Width = 150, Height = 32, Dock = DockStyle.Right, Visible = _sources.Count > 1, Enabled = false };
             _btnClose = new Button { Text = "关闭", Width = 90, Height = 32, Dock = DockStyle.Right };
             _lblStatus = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.DimGray };
             bottom.Controls.Add(_lblStatus);
@@ -175,9 +186,10 @@ namespace CadTranslate.Acad.UI
             bottom.Controls.Add(_btnApply);
             bottom.Controls.Add(new Panel { Dock = DockStyle.Right, Width = 8 });
             bottom.Controls.Add(_btnClose);
+            AcceptButton = _sources.Count > 1 ? _btnApplyAll : _btnApply;
 
             _btnApply.Click += (s, e) => AcceptSelected();
-            _btnApplyAll.Click += async (s, e) => await ApplyAllAsync();
+            _btnApplyAll.Click += async (s, e) => await ApplyDefaultAsync();
             _grid.SelectionChanged += (s, e) => UpdateApplyAllButton();
             _grid.CurrentCellChanged += (s, e) => UpdateApplyAllButton();
             _btnClose.Click += (s, e) => Close();
@@ -395,6 +407,13 @@ namespace CadTranslate.Acad.UI
             SelectedSource = result.Source;
             DialogResult = DialogResult.OK;
             Close();
+        }
+
+        private Task ApplyDefaultAsync()
+        {
+            if (_sources.Count > 1) return ApplyAllAsync();
+            AcceptSelected();
+            return Task.CompletedTask;
         }
 
         private async Task ApplyAllAsync()

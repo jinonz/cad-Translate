@@ -1,12 +1,13 @@
 param(
     [Parameter(Mandatory = $true)][string]$MSBuild,
     [string]$Configuration = 'Release',
-    [string]$AcadDir = 'C:\Program Files\Autodesk\AutoCAD 2023'
+    [string]$AcadDir = 'C:\Program Files\Autodesk\AutoCAD 2023',
+    [string]$OutputDirectory = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $csc = Join-Path (Split-Path $MSBuild -Parent) 'Roslyn\csc.exe'
-$out = Join-Path $PSScriptRoot 'bin'
+$out = if ([string]::IsNullOrWhiteSpace($OutputDirectory)) { Join-Path $PSScriptRoot 'bin' } else { [IO.Path]::GetFullPath($OutputDirectory) }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 & $MSBuild (Join-Path $root 'CadTranslate.Acad\CadTranslate.Acad.csproj') /nologo /verbosity:minimal "/p:Configuration=$Configuration" "/p:AcadDir=$AcadDir"
 if ($LASTEXITCODE -ne 0) { throw 'Plugin build failed' }
@@ -27,9 +28,9 @@ function Compile-And-Run([string]$Name, [string[]]$Sources, [string[]]$Reference
     finally { Pop-Location }
 }
 Compile-And-Run 'CoreTests' @((Join-Path $PSScriptRoot 'CoreTests\Program.cs'))
-Copy-Item (Join-Path $root "CadTranslate.Core\bin\$Configuration\CadTranslate.Core.dll") $out -Force
 Copy-Item $acad $out -Force
 foreach ($assembly in @('AcMgd.dll', 'AcCoreMgd.dll', 'AcDbMgd.dll', 'AdWindows.dll')) { Copy-Item (Join-Path $acadDir $assembly) $out -Force }
 $uiReferences = @("/reference:$acad", "/reference:$acadDir\AcMgd.dll", "/reference:$acadDir\AcCoreMgd.dll", "/reference:$acadDir\AcDbMgd.dll", "/reference:$acadDir\AdWindows.dll")
 Compile-And-Run 'UiTests' @((Join-Path $PSScriptRoot 'UiTest.cs')) $uiReferences
 Compile-And-Run 'MultiTests' @((Join-Path $PSScriptRoot 'MultiTest\Program.cs')) $uiReferences
+& (Join-Path $PSScriptRoot 'run-cad-tests.ps1') -MSBuild $MSBuild -AcadDir $AcadDir -OutputDirectory $out -CoreAssembly $core -PluginAssembly $acad

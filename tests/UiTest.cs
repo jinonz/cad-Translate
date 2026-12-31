@@ -69,6 +69,29 @@ namespace CadTranslate.Acad
         {
             Application.EnableVisualStyles();
             var failures = new List<string>();
+            try
+            {
+                PluginState.Loaded = true;
+                PluginState.Settings = new AppSettings();
+                using (var fullDrawing = new CadTranslate.Acad.UI.TranslateForm())
+                {
+                    var fullButton = (Button)typeof(CadTranslate.Acad.UI.TranslateForm)
+                        .GetField("_btnFullDrawing", BindingFlags.NonPublic | BindingFlags.Instance)
+                        .GetValue(fullDrawing);
+                    var warning = (Label)typeof(CadTranslate.Acad.UI.TranslateForm)
+                        .GetField("_lblFullDrawingWarning", BindingFlags.NonPublic | BindingFlags.Instance)
+                        .GetValue(fullDrawing);
+                    if (fullButton.Text != "全文翻译" || fullButton.Enabled == false || warning.ForeColor != Color.Firebrick ||
+                        !warning.Text.Contains("慎用") || !warning.Text.Contains("卡顿"))
+                        throw new Exception("Full drawing translation warning is missing or is not red");
+                    Console.WriteLine("OK full-drawing-warning");
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("FAIL full-drawing-warning :: " + ex);
+                failures.Add("full-drawing-warning");
+            }
             foreach (var type in ProviderTypes.All)
             {
                 try
@@ -178,9 +201,7 @@ namespace CadTranslate.Acad
                     apply.Invoke(form, null);
                     if (PluginState.Settings.TargetLanguage != "en") throw new Exception("Main window did not apply the English language code");
                     if (mode.Items.Count != 2 || mode.Width > 440 || mode.DropDownHeight > 56 || Descendants(form).Any(c => c.Text == "天正对象处理" || c.Text == "普通文字回填方式" || c.Text == "翻译范围" || c.Text.Contains("翻译整个图纸")))
-                        throw new Exception("Duplicate writeback or full-drawing controls remain");
-                    if (Descendants(form).OfType<Button>().Any(b => b.Text.Contains("翻译整个图纸")))
-                        throw new Exception("Full-drawing translation button remains on the main form");
+                        throw new Exception("Duplicate writeback controls remain");
                     foreach (var size in new[] { form.MinimumSize, new Size(1280, 900) })
                     {
                         form.Size = size;
